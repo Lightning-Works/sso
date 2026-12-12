@@ -93,6 +93,10 @@ export async function POST(request: Request) {
       user: {
         id: user.id,
         email: user.email,
+        // Whether the email has been proven to belong to this person (a confirmation code or link, or Google saying
+        // so). Apps that join accounts by email must only do it when this is true (Stone Spheres sg-sso, 2026-Dec-12).
+        email_verified: !!user.email_confirmed_at,
+        providers: Array.isArray(user.app_metadata?.providers) ? user.app_metadata.providers : (user.app_metadata?.provider ? [user.app_metadata.provider] : []),
         username: resolvedUsername,
         display_name: resolvedDisplayName,
         role: profile?.role || 'user',
