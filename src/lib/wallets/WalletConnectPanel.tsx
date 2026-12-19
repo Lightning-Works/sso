@@ -1,11 +1,15 @@
 'use client'
 
-import { useAccount, useConnect, useDisconnect } from 'wagmi'
+import { useAccount, useDisconnect } from 'wagmi'
+import { connect as evmConnect, getAccount, signMessage as evmSign } from 'wagmi/actions'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { useState, useCallback, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { connectWaxWallet } from './wax'
-import { validateDiviAddress, generateDiviChallenge, formatDiviWallet } from './divi'
+import { validateDiviAddress } from './divi'
+import { evmConfig } from './evm'
+import { getChallenge, linkWallet, sendProof, toBase64, type Challenge } from './linkWallet'
+import { GOBANQ_ORIGIN, linkGobanqWallet } from './gobanq'
 import { shortenAddress } from './types'
 import type { ConnectedWallet, WalletToken } from './types'
 import { getBalancesForAddress } from './balances'
@@ -55,12 +59,11 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
   }
 
   // EVM state
-  const { address: evmAddress, addresses: evmAddresses, chainId, isConnected: evmConnected } = useAccount()
-  const { connect, connectors } = useConnect()
+  const { addresses: evmAddresses, isConnected: evmConnected } = useAccount()
   const { disconnect: evmDisconnect } = useDisconnect()
 
   // Solana state
-  const { publicKey, connect: solConnect, disconnect: solDisconnect, wallets, select } = useWallet()
+  const { publicKey, disconnect: solDisconnect, wallets, select } = useWallet()
 
   const saveWallet = useCallback(async (wallet: ConnectedWallet) => {
     setSaving(wallet.provider)
@@ -91,82 +94,99 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     setSaving('')
   }, [userId, supabase, onWalletSaved])
 
-  const isWalletSaved = (address: string) => {
-    return savedWallets.some(w => w.address.toLowerCase() === address.toLowerCase())
+  const isWalletProven = (address: string) => {
+    return savedWallets.some(w => w.verified && w.address.toLowerCase() === address.toLowerCase())
+  }
+
+  const linked = async (provider: string, chain: 'evm' | 'solana' | 'divi', address: string) => {
+    await logWallet(supabase, 'wallet_linked', {
+      user_id: userId,
+      description: `Linked ${provider} wallet ${shortenAddress(address)} (${chain}, ownership proven)`,
+      metadata: { chain, provider, address },
+    })
+    onWalletSaved()
+  }
+
+  // Runs one connect or verify. Closing the wallet's window isn't an error.
+  const run = async (id: string, work: () => Promise<void>) => {
+    setConnecting(id)
+    setError('')
+    try {
+      await work()
+    } catch (e: unknown) {
+      const err = e as { code?: number, name?: string, message?: string, shortMessage?: string }
+      const said = err?.shortMessage || err?.message || ''
+      if (err?.code !== 4001 && !/reject|denied|cancel|closed/i.test(`${err?.name} ${said}`)) {
+        console.error('Wallet link error:', e)
+        setError(said || "That wallet couldn't be connected. Please try again.")
+      }
+    }
+    setConnecting('')
   }
 
   // === EVM (MetaMask) ===
-  const handleMetaMask = async () => {
-    const metamaskConnector = connectors.find(c => c.name === 'MetaMask')
-    if (metamaskConnector) {
-      connect({ connector: metamaskConnector }, { onSettled: () => setConnecting('') })
+  // Links every account MetaMask shares, or just the one given.
+  const linkEvm = async (only?: string) => {
+    if (getAccount(evmConfig).status !== 'connected') await evmConnect(evmConfig, { connector: evmConfig.connectors[0] })
+    const accounts = getAccount(evmConfig).addresses ?? []
+    if (only && !accounts.some(a => a.toLowerCase() === only.toLowerCase())) {
+      throw new Error(`Connect ${shortenAddress(only)} in MetaMask, then try again.`)
+    }
+    for (const address of accounts) {
+      if (only ? address.toLowerCase() !== only.toLowerCase() : isWalletProven(address)) continue
+      await linkWallet('evm', 'metamask', address, message => evmSign(evmConfig, { account: address, message }))
+      await linked('metamask', 'evm', address)
     }
   }
 
-  // Auto-save EVM addresses when they appear
-  useEffect(() => {
-    if (evmConnected && evmAddresses && chainId) {
-      const unsaved = evmAddresses.filter(a => !isWalletSaved(a))
-      if (unsaved.length > 0) {
-        (async () => {
-          for (const addr of unsaved) {
-            await saveWallet({
-              chain: 'evm',
-              provider: 'metamask',
-              address: addr,
-              displayAddress: shortenAddress(addr),
-              chainId,
-              chainName: chainId === 1 ? 'Ethereum' : chainId === 137 ? 'Polygon' : `Chain ${chainId}`,
-            })
-          }
-          setConnecting('')
-        })()
-      }
-    }
-  }, [evmConnected, evmAddresses, chainId])
+  const handleMetaMask = () => run('metamask', () => linkEvm())
 
   // === Solana (Phantom / Solflare) ===
   // Use the actual connected wallet adapter name, not a tracked variable
   const solanaWalletName = useWallet().wallet?.adapter.name || ''
 
-  const handleSolanaConnect = async (walletName: string) => {
-    // Disconnect first if switching wallets
-    if (publicKey) {
-      try { await solDisconnect() } catch { /* ignore */ }
+  const linkSolana = async (provider: string, only?: string) => {
+    const adapter = wallets.find(w => w.adapter.name.toLowerCase() === provider)?.adapter
+    if (!adapter) throw new Error("That wallet isn't available in this browser.")
+    if (adapter.readyState !== 'Installed' && adapter.readyState !== 'Loadable') {
+      window.open(adapter.url, '_blank', 'noopener')
+      return
     }
-    const wallet = wallets.find(w => w.adapter.name.toLowerCase() === walletName.toLowerCase())
-    if (wallet) {
-      select(wallet.adapter.name)
-      // Small delay to let the adapter register the selection
-      setTimeout(async () => {
-        try {
-          await solConnect()
-        } catch (e) {
-          console.error('Solana connect error:', e)
-        }
-        setConnecting('')
-      }, 100)
-    } else {
-      setConnecting('')
+    select(adapter.name)
+    // Small delay to let the adapter register the selection
+    await new Promise(resolve => setTimeout(resolve, 300))
+    if (!adapter.connected) await adapter.connect()
+    const address = adapter.publicKey?.toBase58()
+    if (!address) return
+    if (only && address !== only) {
+      await adapter.disconnect()
+      throw new Error(`Switch to ${shortenAddress(only)} in ${adapter.name}, then try again.`)
+    }
+    if (!only && isWalletProven(address)) return
+    if (!('signMessage' in adapter)) throw new Error("This wallet can't sign messages, so it can't be linked.")
+    await linkWallet('solana', provider, address, async message => toBase64(await adapter.signMessage(new TextEncoder().encode(message))))
+    await linked(provider, 'solana', address)
+  }
+
+  const handleSolanaConnect = (provider: string) => run(provider, () => linkSolana(provider))
+
+  // Wallets linked before ownership was checked
+  const handleVerify = (wallet: ConnectedWallet) => {
+    playClick()
+    if (wallet.chain === 'evm') run(wallet.address, () => linkEvm(wallet.address))
+    else if (wallet.chain === 'solana' && wallet.provider === 'gobanq') handleGobanq()
+    else if (wallet.chain === 'solana') run(wallet.address, () => linkSolana(wallet.provider, wallet.address))
+    else if (wallet.chain === 'divi') {
+      handleDiviOpen()
+      setDiviAddress(wallet.address)
     }
   }
 
-  // Auto-save Solana address when connected — use actual adapter name
-  useEffect(() => {
-    if (publicKey && solanaWalletName && !isWalletSaved(publicKey.toBase58())) {
-      const providerName = solanaWalletName.toLowerCase()
-      ;(async () => {
-        await saveWallet({
-          chain: 'solana',
-          provider: providerName,
-          address: publicKey.toBase58(),
-          displayAddress: shortenAddress(publicKey.toBase58()),
-          chainName: 'Solana',
-        })
-        setConnecting('')
-      })()
-    }
-  }, [publicKey, solanaWalletName])
+  // === GoBanq (self-custody) ===
+  const handleGobanq = () => run('gobanq', async () => {
+    await linkGobanqWallet()
+    onWalletSaved()
+  })
 
   // === WAX ===
   const handleWaxConnect = async () => {
@@ -181,7 +201,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
   const [diviModalOpen, setDiviModalOpen] = useState(false)
   const [diviStep, setDiviStep] = useState(1)
   const [diviAddress, setDiviAddress] = useState('')
-  const [diviChallenge, setDiviChallenge] = useState<{ message: string; nonce: string } | null>(null)
+  const [diviChallenge, setDiviChallenge] = useState<Challenge | null>(null)
   const [diviSignature, setDiviSignature] = useState('')
   const [diviError, setDiviError] = useState('')
   const [diviVerifying, setDiviVerifying] = useState(false)
@@ -201,16 +221,19 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     setDiviCopied(false)
   }
 
-  const handleDiviStep1 = () => {
+  const handleDiviStep1 = async () => {
     playClick()
     if (!validateDiviAddress(diviAddress.trim())) {
       setDiviError('Please enter a valid DIVI address (starts with D)')
       return
     }
     setDiviError('')
-    const challenge = generateDiviChallenge()
-    setDiviChallenge(challenge)
-    setDiviStep(2)
+    try {
+      setDiviChallenge(await getChallenge('divi', diviAddress.trim()))
+      setDiviStep(2)
+    } catch (e: unknown) {
+      setDiviError(e instanceof Error ? e.message : 'Connection failed. Please try again.')
+    }
   }
 
   const handleDiviStep2 = () => {
@@ -238,30 +261,14 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     setDiviVerifying(true)
 
     try {
-      const res = await fetch('/api/wallet/divi-verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address: diviAddress.trim(),
-          message: diviChallenge.message,
-          signature: diviSignature.trim(),
-        }),
-      })
-      const data = await res.json()
-
-      if (!res.ok || !data.verified) {
-        setDiviError(data.error || 'Signature verification failed. Please try again.')
-        setDiviVerifying(false)
-        return
-      }
-
-      // Save the wallet
-      const wallet = formatDiviWallet(diviAddress.trim())
-      await saveWallet(wallet)
-      setDiviBalance(data.balance ?? null)
+      const address = diviAddress.trim()
+      await sendProof('divi', 'divi', address, diviChallenge, diviSignature.trim())
+      await linked('divi', 'divi', address)
+      const balance = (await getBalancesForAddress('divi', address)).find(t => t.symbol === 'DIVI')?.balance
+      setDiviBalance(balance === undefined ? null : parseFloat(balance))
       setDiviStep(4) // success
-    } catch {
-      setDiviError('Connection failed. Please try again.')
+    } catch (e: unknown) {
+      setDiviError(e instanceof Error ? e.message : 'Connection failed. Please try again.')
     }
     setDiviVerifying(false)
   }
@@ -306,46 +313,15 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     setAddingAddr(provider)
   }
 
-  const handleConfirmAddAddr = async (provider: string, chain: string) => {
+  const handleConfirmAddAddr = (provider: string, chain: string) => {
     setAddingAddr(null)
-    setConnecting(provider)
-    if (chain === 'solana') {
-      const wallet = wallets.find(w => w.adapter.name.toLowerCase() === provider.toLowerCase())
-      if (wallet) {
-        try {
-          select(wallet.adapter.name)
-          await new Promise(resolve => setTimeout(resolve, 300))
-          await wallet.adapter.connect()
-        } catch (e) {
-          console.error('Add address error:', e)
-        }
-      }
-      setConnecting('')
-    } else if (chain === 'evm') {
-      // For MetaMask, request accounts directly — this prompts the user to select/authorize accounts
-      try {
-        const ethereum = (window as unknown as { ethereum?: { request: (args: { method: string }) => Promise<string[]> } }).ethereum
-        if (ethereum) {
-          const accounts = await ethereum.request({ method: 'eth_requestAccounts' })
-          // Save any new accounts
-          for (const addr of accounts) {
-            if (!isWalletSaved(addr)) {
-              await saveWallet({
-                chain: 'evm',
-                provider: 'metamask',
-                address: addr,
-                displayAddress: shortenAddress(addr),
-                chainId: chainId || 1,
-                chainName: chainId === 137 ? 'Polygon' : chainId === 8453 ? 'Base' : chainId === 56 ? 'BSC' : 'Ethereum',
-              })
-            }
-          }
-        }
-      } catch (e) {
-        console.error('MetaMask add address error:', e)
-      }
-      setConnecting('')
-    }
+    if (chain === 'solana') return handleSolanaConnect(provider)
+    if (chain === 'evm') return run(provider, async () => {
+      // Lets the user pick which MetaMask accounts to share
+      const ethereum = (window as unknown as { ethereum?: { request: (args: { method: string, params?: unknown[] }) => Promise<unknown> } }).ethereum
+      await ethereum?.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
+      await linkEvm()
+    })
   }
 
   const BalancePanel = ({ address, chain }: { address: string, chain: string }) => {
@@ -431,6 +407,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
 
   const AddressRow = ({ addr, chain, isActive }: { addr: string, chain: 'evm' | 'solana' | 'wax' | 'divi' | 'divi', isActive: boolean }) => {
     const isExp = expandedAddr === addr
+    const unproven = savedWallets.find(w => w.address === addr && !w.verified && w.chain !== 'wax')
     return (
       <>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', margin: '2px 0' }}>
@@ -475,6 +452,16 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
               ✓ {shortenAddress(addr)}
             </span>
           )}
+          {unproven && (
+            <button
+              onClick={() => handleVerify(unproven)}
+              disabled={connecting === addr}
+              className="lw-btn lw-btn-connect"
+              style={{ width: 'auto', minWidth: 0, padding: '0.1rem 0.5rem', fontSize: '0.65rem' }}
+            >
+              {connecting === addr ? <span className="lw-dots">Working</span> : 'Verify'}
+            </button>
+          )}
           <span
             style={{ color: 'var(--lw-text-muted)', fontSize: '0.6rem', cursor: 'pointer', padding: '0 0.25rem' }}
             onClick={(e) => { e.stopPropagation(); toggleExpandAddr(addr, chain) }}
@@ -493,9 +480,9 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     )
   }
 
-  const WalletRow = ({ id, name, icon, provider, chain, isSaved, onConnect, addresses, canAddMore, walletLink }: {
+  const WalletRow = ({ id, name, icon, provider, chain, isSaved, onConnect, addresses, canAddMore, walletLink, connectLabel }: {
     id: string, name: string, icon: React.ReactNode, provider: string, chain: 'evm' | 'solana' | 'wax' | 'divi' | 'divi',
-    isSaved: boolean, onConnect: () => void, addresses: string[], canAddMore?: boolean, walletLink?: string
+    isSaved: boolean, onConnect: () => void, addresses: string[], canAddMore?: boolean, walletLink?: string, connectLabel?: string
   }) => {
     const saved = getSavedForProvider(provider)
     const allAddresses = [...new Set([...addresses, ...saved.map(w => w.address)])]
@@ -561,7 +548,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
                 </button>
               </>
             ) : (
-              <ConnectBtn id={id} onClick={onConnect} />
+              <ConnectBtn id={id} onClick={onConnect} label={connectLabel} />
             )}
           </div>
         </div>
@@ -596,6 +583,18 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
         </label>
       </div>
       {error && <p className="lw-error" style={{ marginBottom: '0.75rem' }}>{error}</p>}
+
+      {GOBANQ_ORIGIN && (
+        <WalletRow
+          id="gobanq" name="GoBanq Wallet (Solana)"
+          icon={<img src={`${GOBANQ_ORIGIN}/icon.png`} alt="" width="24" height="24" style={{ borderRadius: '6px' }} />}
+          provider="gobanq" chain="solana"
+          isSaved={savedWallets.some(w => w.provider === 'gobanq')}
+          onConnect={handleGobanq}
+          connectLabel="Create"
+          addresses={[]}
+        />
+      )}
 
       <WalletRow
         id="metamask" name="MetaMask (EVM)"

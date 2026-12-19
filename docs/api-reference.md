@@ -478,3 +478,17 @@ if (pass) {
   results.filter(r => !r.pass).forEach(r => console.log(r.detail))
 }
 ```
+
+## Linking a wallet (proof of ownership)
+
+A wallet counts for gates, comic access and loans only after its owner has signed a message. Proofs live in `wallet_proofs`, which only the server can write. Server code must read wallets through `trustedWallets()` in `src/lib/wallets/trusted.ts`, never from `connected_wallets` directly. WAX has no proof step yet and is still taken on trust.
+
+1. `POST /api/wallet/challenge` `{ chain, address }` returns `{ message, at }`. Chains: `solana`, `evm`, `divi`. Needs a signed-in session.
+2. The wallet signs `message`.
+3. `POST /api/wallet/link` `{ chain, provider, address, message, at, signature }` returns `{ linked, isNew }`. Solana signatures are base64. A message lasts 10 minutes.
+
+Database: `docs/wallet-proofs-migration.sql`. Run it BEFORE deploying this code; without the table, no wallet counts.
+
+## GoBanq wallet
+
+The "GoBanq Wallet (Solana)" row appears when `NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN` is set. It opens the self-custody wallet (repo Go-Banq/Keys) in its own window. See `src/lib/wallets/gobanq.ts`.

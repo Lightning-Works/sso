@@ -184,9 +184,15 @@ export default function AccountPage() {
   }, [loading])
 
   const loadWallets = useCallback(async (userId: string) => {
-    const { data } = await supabase.from('connected_wallets').select('*').eq('user_id', userId)
+    const [{ data }, { data: proofs }] = await Promise.all([
+      supabase.from('connected_wallets').select('*').eq('user_id', userId),
+      supabase.from('wallet_proofs').select('chain_type, wallet_address').eq('user_id', userId),
+    ])
     if (data) {
+      const key = (w: { chain_type: string, wallet_address: string }) => `${w.chain_type}:${w.chain_type === 'evm' ? w.wallet_address.toLowerCase() : w.wallet_address}`
+      const proven = new Set((proofs ?? []).map(key))
       setSavedWallets(data.map(w => ({
+        verified: proven.has(key(w)),
         chain: w.chain_type as ConnectedWallet['chain'],
         provider: w.wallet_provider,
         address: w.wallet_address,

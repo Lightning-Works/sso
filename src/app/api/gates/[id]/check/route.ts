@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { trustedWallets } from '@/lib/wallets/trusted'
 import { NextResponse } from 'next/server'
 import { EVM_CHAINS, SOLANA_RPC, WAX_RPC, rpcCall } from '@/lib/blockchain/rpc'
 
@@ -319,7 +320,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // Get user's wallets
-  const { data: walletData } = await db.from('connected_wallets').select('chain_type, wallet_address').eq('user_id', user.id)
+  const walletData = await trustedWallets(db, user.id)
   const wallets = {
     evm: (walletData || []).filter(w => w.chain_type === 'evm').map(w => w.wallet_address),
     solana: (walletData || []).filter(w => w.chain_type === 'solana').map(w => w.wallet_address),

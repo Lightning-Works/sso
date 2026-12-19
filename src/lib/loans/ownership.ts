@@ -3,9 +3,10 @@
  *
  * "Ownership" here means: the NFT row in `lw_nft_data` has an `owner`
  * (lowercase wallet address) that matches one of the user's connected
- * wallets in `connected_wallets`.
+ * wallets that they have also proven is theirs.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { trustedWallets } from '@/lib/wallets/trusted'
 
 export async function userOwnsNft(
   db: SupabaseClient,
@@ -25,9 +26,8 @@ export async function userOwnsNft(
     .select('owner').eq('contract_id', ct.id).eq('token_id', tk).maybeSingle()
   if (!nft?.owner) return false
 
-  const { data: wallets } = await db.from('connected_wallets')
-    .select('wallet_address').eq('user_id', userId)
-  const mine = new Set((wallets || []).map(w => String(w.wallet_address).toLowerCase()))
+  const wallets = await trustedWallets(db, userId)
+  const mine = new Set(wallets.map(w => String(w.wallet_address).toLowerCase()))
   return mine.has(String(nft.owner).toLowerCase())
 }
 

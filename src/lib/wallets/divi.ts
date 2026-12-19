@@ -20,15 +20,6 @@ export function validateDiviAddress(address: string): boolean {
 }
 
 /**
- * Generate a challenge message for the user to sign
- */
-export function generateDiviChallenge(): { message: string; nonce: string } {
-  const nonce = crypto.randomUUID()
-  const message = `Sign this message to link your DIVI wallet to LightningWorks SSO.\n\nNonce: ${nonce}`
-  return { message, nonce }
-}
-
-/**
  * Verify a signed message via Divi RPC verifymessage
  */
 export async function verifyDiviSignature(

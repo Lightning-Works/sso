@@ -15,6 +15,7 @@ import { verifyAdmin } from '@/lib/auth/verifyAdmin'
 import { arweaveUrl } from '@/lib/arweave'
 import { migrateLegacyComic } from '@/lib/comics/migrate'
 import { isLoanActive, type LoanRow } from '@/lib/loans/types'
+import { trustedWallets } from '@/lib/wallets/trusted'
 import { NextResponse } from 'next/server'
 
 function svc() {
@@ -85,9 +86,8 @@ export async function GET(request: Request) {
     // (b) Any OWNED mint of any of these contracts that ISN'T currently
     //     lent out — locked-out mints don't grant access, per the spec.
     if (contractIds.length) {
-      const { data: wallets } = await db.from('connected_wallets')
-        .select('wallet_address').eq('user_id', user.id)
-      const mine = new Set((wallets || []).map(w => String(w.wallet_address).toLowerCase()))
+      const wallets = await trustedWallets(db, user.id)
+      const mine = new Set(wallets.map(w => String(w.wallet_address).toLowerCase()))
       if (mine.size) {
         // Active outgoing loans this user has on any of these contracts
         // — those mints are locked out for them while the loan is active.

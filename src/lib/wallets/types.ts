@@ -7,6 +7,7 @@ export interface ConnectedWallet {
   displayAddress: string // shortened for display
   chainId?: number       // for EVM chains
   chainName?: string     // 'Ethereum', 'Polygon', etc.
+  verified?: boolean     // the owner has signed to prove it's theirs
 }
 
 export interface WalletToken {

@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { trustedWallets } from '@/lib/wallets/trusted'
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
 
@@ -32,11 +34,9 @@ const ALLOWED_NFT_RPC: Record<string, string> = {
 // ── Helpers ──
 
 async function getUserWallets(userId: string, chain?: string) {
-  const supabase = await createClient()
-  let query = supabase.from('connected_wallets').select('*').eq('user_id', userId)
-  if (chain) query = query.eq('chain_type', chain)
-  const { data } = await query
-  return (data || []) as { chain_type: string; wallet_address: string; wallet_provider: string }[]
+  // The caller is identified by their token, not a cookie, so this reads as the server.
+  const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+  return trustedWallets(db, userId, chain)
 }
 
 function validateAddress(address: string, chain: string): boolean {
