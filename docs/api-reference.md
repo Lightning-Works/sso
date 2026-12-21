@@ -122,6 +122,10 @@ Fetches live token balances from all connected wallets. May take 2-5 seconds.
 
 ---
 
+### POST `/api/app/avatar` — Set a User's Picture (server-to-server)
+
+Avatar-only app credential: header `X-LW-Avatar-Secret` must equal the `LW_AVATAR_SECRET` env value (Vercel). Body `{ user, url, pan_x?, pan_y?, zoom? }`: `user` is the SSO user id, `url` must be in the route's SOURCES list (today only Stone Spheres' public picture storage, Pizote Press Supabase bucket sg-avatars/own/), at most 5 MB, WebP/JPEG/PNG/GIF/MP4 (a .mov is stored as .mp4). Does what the account page's Save does (old files removed, `user_avatars/<id>/avatar.<ext>`, profiles.avatar_url + framing, audit row `profile.avatar.upload`). Used by Stone Spheres' edge function sg-avatar (Geoff 2026-Dec-21: a picture uploaded in the game becomes the player's LightningWorks picture). Source: src/app/api/app/avatar/route.ts.
+
 ## Token Gating
 
 ### POST `/api/gate` — Evaluate Token Gate Rules
