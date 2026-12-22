@@ -1,6 +1,7 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import sharp from 'sharp'
+import { createClient } from '@/lib/supabase/server'
 
 // Public-data image cache — no per-user data, so the service role (bypasses
 // RLS) is correct here, same as gates/loans/comics. The cookie-bound anon
@@ -24,6 +25,8 @@ const ANIM_PIXEL_BUDGET = 45_000_000 // decoded pixels (frames × w × h) per en
 const GEN_CONCURRENCY = 2      // heavy animated encodes run at most this many at once
 const WEBP_QUALITY = 80
 const DOWNLOAD_TIMEOUT = 20000
+// Refuse "image bombs" (tiny files that decode to billions of pixels). Real NFT art, even long animations, is far below this.
+const MAX_INPUT_PIXELS = 500_000_000
 
 // "boomerang" mode: play the animation forward, then in reverse, at half speed —
 // a smoother, nicer loop than a hard forward cut. Baked into the webp so a plain
@@ -70,7 +73,23 @@ function ipfsCid(url: string): string | null {
   return m ? m[1] : null
 }
 
+// Only public web addresses: no local, private-network or non-web links.
+function isPublicWebUrl(raw: string): boolean {
+  let u: URL
+  try { u = new URL(raw) } catch { return false }
+  if (u.protocol === 'data:') return true // on-chain art embedded in the link itself
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false
+  if (h.includes(':')) return !/^(::1?|f[cd]|fe80|::ffff:)/.test(h) // IPv6 literals
+  const ip = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (!ip) return /[a-z]/.test(h)
+  const [a, b] = [Number(ip[1]), Number(ip[2])]
+  return !(a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224)
+}
+
 async function fetchImageOnce(url: string): Promise<Buffer | null> {
+  if (!isPublicWebUrl(url)) return null
   try {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT)
@@ -117,7 +136,7 @@ async function downloadImage(url: string): Promise<Buffer | null> {
 // motion plays at the true (halved) speed rather than a truncated fast loop.
 async function generateBoomerang(imageBuffer: Buffer): Promise<Buffer | null> {
   try {
-    const meta = await sharp(imageBuffer, { animated: true, limitInputPixels: false }).metadata()
+    const meta = await sharp(imageBuffer, { animated: true, limitInputPixels: MAX_INPUT_PIXELS }).metadata()
     const n = meta.pages || 1
     const W = meta.width || 0
     const pageH = meta.pageHeight || (meta.height && n ? Math.round(meta.height / n) : 0)
@@ -131,7 +150,7 @@ async function generateBoomerang(imageBuffer: Buffer): Promise<Buffer | null> {
 
     const frames: Buffer[] = []
     for (const i of idxs) {
-      frames.push(await sharp(imageBuffer, { page: i, pages: 1, limitInputPixels: false })
+      frames.push(await sharp(imageBuffer, { page: i, pages: 1, limitInputPixels: MAX_INPUT_PIXELS })
         .resize({ width: BOOM_SIZE, height: BOOM_SIZE, fit: 'inside', withoutEnlargement: true })
         .png().toBuffer())
     }
@@ -163,7 +182,7 @@ async function generateThumb(imageBuffer: Buffer, mode = 'default'): Promise<Buf
   // serverless disk (a 120-frame 1080x1440 webp otherwise fails with 'No space
   // left on device'). Static sources / any failure fall through to a still frame.
   try {
-    const meta = await sharp(imageBuffer, { animated: true, limitInputPixels: false }).metadata()
+    const meta = await sharp(imageBuffer, { animated: true, limitInputPixels: MAX_INPUT_PIXELS }).metadata()
     const total = meta.pages || 1
     if (total > 1) {
       // Frames that fit the disk budget for THIS source's frame size, so big-frame
@@ -172,14 +191,14 @@ async function generateThumb(imageBuffer: Buffer, mode = 'default'): Promise<Buf
       const fh = meta.pageHeight || Math.round((meta.height || 1000) / total) || 1000
       const byBudget = Math.max(1, Math.floor(ANIM_PIXEL_BUDGET / (fw * fh)))
       const pages = Math.min(total, ANIM_MAX_FRAMES, byBudget)
-      return await sharp(imageBuffer, { animated: true, pages, limitInputPixels: false })
+      return await sharp(imageBuffer, { animated: true, pages, limitInputPixels: MAX_INPUT_PIXELS })
         .resize({ width: ANIM_SIZE, height: ANIM_SIZE, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: WEBP_QUALITY })
         .toBuffer()
     }
   } catch { /* fall through to a static frame */ }
   try {
-    return await sharp(imageBuffer, { limitInputPixels: false })
+    return await sharp(imageBuffer, { limitInputPixels: MAX_INPUT_PIXELS })
       .resize({ width: MAX_STATIC_SIZE, height: MAX_STATIC_SIZE, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: WEBP_QUALITY })
       .toBuffer()
@@ -204,6 +223,9 @@ export async function POST(request: Request) {
 
   // ── Single NFT refresh ──
   if (action === 'refresh') {
+    // Replacing an existing picture needs a signed-in person.
+    const { data: { user } } = await (await createClient()).auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in first' }, { status: 401 })
     const nft = body.nft as ThumbRequest | undefined
     if (!nft?.imageUrl) {
       return NextResponse.json({ error: 'No image URL' }, { status: 400 })

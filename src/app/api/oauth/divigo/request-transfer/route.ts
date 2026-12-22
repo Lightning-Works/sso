@@ -31,6 +31,9 @@ function svc() {
   return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
+
+// Same list as the signed-in user's own send route (api/divigo/request-transfer).
+const SENDABLE_COINS = new Set(['divi', 'btc', 'eth', 'ltc', 'doge', 'core', 'poly', 'wax', 'tlm', 'bnb', 'dash'])
 export async function POST(request: Request) {
   try {
     const ctx = await withAppAndUser(request, 'send:request')
@@ -47,6 +50,7 @@ export async function POST(request: Request) {
     const subject = String(body.subject || '').trim().slice(0, 200) || `${ctx.app.name} purchase`
 
     if (!coin) return NextResponse.json({ error: 'coin_required' }, { status: 400 })
+    if (!SENDABLE_COINS.has(coin)) return NextResponse.json({ error: 'coin_not_sendable' }, { status: 400 })
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'invalid_amount' }, { status: 400 })
     }

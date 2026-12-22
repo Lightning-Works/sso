@@ -86,7 +86,7 @@ export async function GET(request: Request) {
     // (b) Any OWNED mint of any of these contracts that ISN'T currently
     //     lent out — locked-out mints don't grant access, per the spec.
     if (contractIds.length) {
-      const wallets = await trustedWallets(db, user.id)
+      const wallets = await trustedWallets(db, user.id, 'evm')
       const mine = new Set(wallets.map(w => String(w.wallet_address).toLowerCase()))
       if (mine.size) {
         // Active outgoing loans this user has on any of these contracts

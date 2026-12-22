@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
         source: "/wallet/:path*",
         headers: [{ key: "Content-Security-Policy", value: FRAME_ANCESTORS }],
       },
+      // The DiviGo approval page must never sit inside another site's frame (it could be dressed up to trick a click).
+      // Listed last so it overrides the rule above.
+      {
+        source: "/wallet/divi/grant",
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }],
+      },
     ];
   },
 };

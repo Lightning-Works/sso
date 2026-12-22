@@ -42,10 +42,13 @@ export async function POST(request: Request) {
 
   // First-time claim — set borrower + accepted_at. Idempotent for re-claims.
   if (!l.accepted_at) {
-    const { error } = await db.from('comic_loans')
+    // Only claim it if nobody else got there first.
+    const { data: won, error } = await db.from('comic_loans')
       .update({ borrower_user_id: user.id, accepted_at: new Date().toISOString() })
-      .eq('id', l.id)
+      .eq('id', l.id).is('accepted_at', null)
+      .select('id')
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (!won?.length) return NextResponse.json({ error: 'This loan was already claimed by someone else' }, { status: 409 })
   }
 
   return NextResponse.json({ id: l.id, contractAddress: l.contract_address, tokenId: l.token_id, expiresAt: l.expires_at })

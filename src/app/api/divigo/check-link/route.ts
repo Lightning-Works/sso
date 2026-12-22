@@ -92,9 +92,10 @@ export async function GET() {
   const numStr = typeof data.number === 'object' && data.number
     ? String(data.number.id)
     : (data.number ? String(data.number) : null)
-  const route = data.route ? String(data.route).toLowerCase() : 'telegram'
+  // Keep DiviGo's own spelling (e.g. telegramLaunchGoat); lowercasing it broke balance and send for those users.
+  const route = data.route ? String(data.route) : 'telegram'
   const username = data.username ? String(data.username).toLowerCase() : null
-  const telegramId = route.startsWith('telegram') && numStr ? numStr : null
+  const telegramId = route.toLowerCase().startsWith('telegram') && numStr ? numStr : null
 
   if (!numStr) {
     // Bot stored the row but didn't include a number — treat as still pending

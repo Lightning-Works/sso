@@ -26,7 +26,8 @@ export async function userOwnsNft(
     .select('owner').eq('contract_id', ct.id).eq('token_id', tk).maybeSingle()
   if (!nft?.owner) return false
 
-  const wallets = await trustedWallets(db, userId)
+  // Our NFTs live on EVM chains, so only proven EVM wallets count.
+  const wallets = await trustedWallets(db, userId, 'evm')
   const mine = new Set(wallets.map(w => String(w.wallet_address).toLowerCase()))
   return mine.has(String(nft.owner).toLowerCase())
 }

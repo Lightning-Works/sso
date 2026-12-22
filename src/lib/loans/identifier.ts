@@ -24,14 +24,7 @@ export async function resolveUserLabel(
     return String(profile.username).trim()
   }
 
-  // auth.users has email / phone but only the admin API can read them.
-  try {
-    const admin = (db as unknown as { auth: { admin: { getUserById: (id: string) => Promise<{ data: { user: { email?: string; phone?: string } | null } }> } } }).auth.admin
-    const { data } = await admin.getUserById(userId)
-    const u = data?.user
-    if (u?.email) return u.email
-    if (u?.phone) return u.phone
-  } catch { /* not service role — skip */ }
+  // Never show an email or phone number to the other side of a loan.
 
   const { data: w } = await db.from('connected_wallets')
     .select('wallet_address').eq('user_id', userId).limit(1).maybeSingle()
