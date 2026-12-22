@@ -2,19 +2,12 @@
  * Who owns each Portal, read straight from Ethereum. Server only.
  * Good for showing Portals. Anything that gives something away must check the owner again.
  */
-import { createPublicClient, fallback, http, parseAbi, type Hex } from 'viem'
-import { mainnet } from 'viem/chains'
-import { PORTAL_CONTRACT, PORTAL_SUPPLY, portalImage, portalTier } from './config'
+import { parseAbi, type Hex } from 'viem'
+import { evmClient } from '@/lib/evm/client'
+import { PORTAL_CHAIN, PORTAL_CONTRACT, PORTAL_SUPPLY, portalImage, portalTier } from './config'
 
 const ABI = parseAbi(['function ownerOf(uint256) view returns (address)'])
 const FRESH_MS = 2 * 60 * 1000
-
-const client = createPublicClient({
-  chain: mainnet,
-  transport: fallback(
-    ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://1rpc.io/eth'].map((url) => http(url, { timeout: 8000, retryCount: 1 })),
-  ),
-})
 
 let saved: { at: number; owners: Map<number, string> } | null = null
 let loading: Promise<Map<number, string>> | null = null
@@ -22,7 +15,7 @@ let loading: Promise<Map<number, string>> | null = null
 async function load(): Promise<Map<number, string>> {
   const ids = Array.from({ length: PORTAL_SUPPLY }, (_, i) => i + 1)
   // allowFailure off: a partial answer would make someone's Portals vanish, so fail instead.
-  const owners = await client.multicall({
+  const owners = await evmClient(PORTAL_CHAIN)!.multicall({
     allowFailure: false,
     batchSize: 8192,
     contracts: ids.map((id) => ({ address: PORTAL_CONTRACT as Hex, abi: ABI, functionName: 'ownerOf' as const, args: [BigInt(id)] as const })),

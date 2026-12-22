@@ -1,16 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { evmClient } from '@/lib/evm/client'
+import { heldTokenIds, storedTokenIds } from '@/lib/evm/held'
 import { isPortalContract, PORTAL_TAB_NAME } from '@/lib/portals/config'
 import { portalsOwnedBy } from '@/lib/portals/owners'
-
-const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY || process.env.NEXT_PUBLIC_ALCHEMY_API_KEY || ''
-
-const CHAIN_ALCHEMY: Record<string, string> = {
-  Polygon: `https://polygon-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
-  Ethereum: `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
-  Base: `https://base-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
-}
 
 export async function POST(request: Request) {
   // Verify user is authenticated
@@ -38,46 +32,27 @@ export async function POST(request: Request) {
   if (!allContracts) return NextResponse.json({ contracts: [], nfts: {} })
 
   const owned: Record<number, unknown[]> = {}
-  const contractsWithNfts: unknown[] = []
 
-  for (const contract of allContracts) {
+  // Checked side by side; the results keep the order of allContracts.
+  const checked = await Promise.all(allContracts.map(async (contract) => {
     if (isPortalContract(contract.chain, contract.contract_address)) {
       try {
         const portals = await portalsOwnedBy(walletAddresses, contract.id)
-        if (portals.length > 0) {
-          owned[contract.id] = portals
-          contractsWithNfts.push({ ...contract, collection_name: PORTAL_TAB_NAME })
-        }
+        if (portals.length === 0) return null
+        owned[contract.id] = portals
+        return { ...contract, collection_name: PORTAL_TAB_NAME }
       } catch (e) {
         console.error('portal owners failed:', (e as Error).message)
+        return null
       }
-      continue
     }
 
-    const alchemyUrl = CHAIN_ALCHEMY[contract.chain]
-    const ownedTokenIds: Set<string> = new Set()
-
-    if (alchemyUrl && ALCHEMY_KEY) {
-      for (const addr of walletAddresses) {
-        try {
-          let pageKey = ''
-          do {
-            const params = new URLSearchParams({
-              owner: addr,
-              'contractAddresses[]': contract.contract_address,
-              withMetadata: 'false',
-              pageSize: '100',
-            })
-            if (pageKey) params.set('pageKey', pageKey)
-            const res = await fetch(`${alchemyUrl}/getNFTsForOwner?${params}`, { signal: AbortSignal.timeout(10000) })
-            if (!res.ok) break
-            const data = await res.json()
-            for (const nft of data.ownedNfts || []) {
-              ownedTokenIds.add(nft.tokenId)
-            }
-            pageKey = data.pageKey || ''
-          } while (pageKey)
-        } catch { /* skip */ }
+    let ownedTokenIds: string[] = []
+    if (evmClient(contract.chain)) {
+      try {
+        ownedTokenIds = await heldTokenIds(contract.chain, contract.contract_address, walletAddresses, () => storedTokenIds(serviceDb, contract.id))
+      } catch (e) {
+        console.error(`${contract.collection_name} owners failed:`, (e as Error).message)
       }
     } else {
       // Fallback: match owner field in cache
@@ -87,13 +62,13 @@ export async function POST(request: Request) {
         .select('token_id')
         .eq('contract_id', contract.id)
         .in('owner', lowerAddresses)
-      if (ownerMatches) ownerMatches.forEach(m => ownedTokenIds.add(m.token_id))
+      if (ownerMatches) ownedTokenIds = ownerMatches.map(m => m.token_id)
     }
 
-    if (ownedTokenIds.size === 0) continue
+    if (ownedTokenIds.length === 0) return null
 
     // Fetch full data for owned tokens
-    const tokenIdArray = [...ownedTokenIds]
+    const tokenIdArray = [...new Set(ownedTokenIds)]
     const allNfts: unknown[] = []
     for (let i = 0; i < tokenIdArray.length; i += 50) {
       const batch = tokenIdArray.slice(i, i + 50)
@@ -105,11 +80,11 @@ export async function POST(request: Request) {
       if (nfts) allNfts.push(...nfts)
     }
 
-    if (allNfts.length > 0) {
-      owned[contract.id] = allNfts
-      contractsWithNfts.push(contract)
-    }
-  }
+    if (allNfts.length === 0) return null
+    owned[contract.id] = allNfts
+    return contract
+  }))
+  const contractsWithNfts = checked.filter(Boolean)
 
   return NextResponse.json({ contracts: contractsWithNfts, nfts: owned })
 }

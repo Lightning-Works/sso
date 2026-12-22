@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { trustedWallets } from '@/lib/wallets/trusted'
+import { heldCount, heldLwNfts } from '@/lib/evm/held'
 import { NextResponse } from 'next/server'
 import { EVM_CHAINS, SOLANA_RPC, WAX_RPC, rpcCall } from '@/lib/blockchain/rpc'
 
@@ -86,6 +87,14 @@ async function getDiviBalance(address: string): Promise<number> {
 // ── NFT ownership checks ──
 
 async function checkEvmNftOwnership(wallets: string[], collection: string, evmChain: string): Promise<{ owns: boolean; count: number }> {
+  if (wallets.length === 0) return { owns: false, count: 0 }
+  const ours = await heldLwNfts(getServiceDb(), evmChain, collection, wallets)
+  if (ours) return { owns: ours.length > 0, count: ours.length }
+  try {
+    const count = await heldCount(evmChain, collection, wallets)
+    return { owns: count > 0, count }
+  } catch { /* not a plain ERC-721, so ask Alchemy */ }
+
   const alchemyChains: Record<string, string> = {
     ethereum: `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
     polygon: `https://polygon-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
@@ -107,6 +116,11 @@ async function checkEvmNftOwnership(wallets: string[], collection: string, evmCh
 }
 
 async function checkEvmNftTrait(wallets: string[], collection: string, evmChain: string, traitType: string, traitValue?: string): Promise<boolean> {
+  if (wallets.length === 0) return false
+  const ours = await heldLwNfts(getServiceDb(), evmChain, collection, wallets)
+  if (ours) return ours.some(n => n.attributes.some(a =>
+    a.trait_type === traitType && (traitValue === undefined || traitValue === null || String(a.value) === traitValue)))
+
   const alchemyChains: Record<string, string> = {
     ethereum: `https://eth-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
     polygon: `https://polygon-mainnet.g.alchemy.com/nft/v3/${ALCHEMY_KEY}`,
@@ -331,8 +345,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Evaluate each rule
   const results: RuleResult[] = []
   for (const rule of rules) {
-    const result = await evaluateRule(rule as GateRule, wallets)
-    results.push(result)
+    try {
+      results.push(await evaluateRule(rule as GateRule, wallets))
+    } catch (e) {
+      console.error('gate rule failed:', (e as Error).message)
+      results.push({ rule_type: rule.rule_type, pass: false, detail: 'Could not check right now' })
+    }
   }
 
   const allPass = results.every(r => r.pass)

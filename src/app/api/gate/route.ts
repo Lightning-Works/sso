@@ -1,6 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { trustedWallets } from '@/lib/wallets/trusted'
+import { FREE_RPCS } from '@/lib/evm/client'
+import { heldCount, heldLwNfts } from '@/lib/evm/held'
+import { rpcCall } from '@/lib/blockchain/rpc'
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
 
@@ -13,16 +16,12 @@ const MAX_RULES = 10
 
 // ── Allowed RPC URLs (prevent SSRF) ──
 
-const ALLOWED_RPC: Record<string, string> = {
-  ethereum: `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`,
-  polygon: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`,
-  base: `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`,
-  bsc: 'https://bsc-dataseed.binance.org',
-  arbitrum: `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`,
-  optimism: `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`,
-  avalanche: `https://api.avax.network/ext/bc/C/rpc`,
-  core: 'https://rpc.coredao.org',
-  waterfall: 'https://rpc.waterfall.network/',
+const ALLOWED_RPC: Record<string, string[]> = {
+  ...FREE_RPCS,
+  bsc: ['https://bsc-dataseed.binance.org'],
+  avalanche: ['https://api.avax.network/ext/bc/C/rpc'],
+  core: ['https://rpc.coredao.org'],
+  waterfall: ['https://rpc.waterfall.network/'],
 }
 
 const ALLOWED_NFT_RPC: Record<string, string> = {
@@ -53,34 +52,17 @@ function signResponse(payload: Record<string, unknown>): string {
   return crypto.createHmac('sha256', GATE_SIGNING_SECRET).update(data).digest('hex')
 }
 
-async function fetchEvmBalance(rpcUrl: string, contractAddress: string, walletAddress: string, decimals: number): Promise<number> {
+async function fetchEvmBalance(rpcs: string[], contractAddress: string, walletAddress: string, decimals: number): Promise<number> {
   if (decimals < 0 || decimals > 30) return 0
   const data = '0x70a08231' + walletAddress.slice(2).padStart(64, '0')
-  try {
-    const res = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: contractAddress, data }, 'latest'] }),
-      signal: AbortSignal.timeout(8000),
-    })
-    const result = await res.json()
-    if (!result.result || result.result === '0x') return 0
-    return parseInt(result.result, 16) / Math.pow(10, decimals)
-  } catch { return 0 }
+  const result = await rpcCall(rpcs, 'eth_call', [{ to: contractAddress, data }, 'latest'])
+  if (!result?.result || result.result === '0x') return 0
+  return parseInt(result.result as string, 16) / Math.pow(10, decimals)
 }
 
-async function fetchEvmNativeBalance(rpcUrl: string, walletAddress: string): Promise<number> {
-  try {
-    const res = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [walletAddress, 'latest'] }),
-      signal: AbortSignal.timeout(8000),
-    })
-    const result = await res.json()
-    if (!result.result) return 0
-    return parseInt(result.result, 16) / 1e18
-  } catch { return 0 }
+async function fetchEvmNativeBalance(rpcs: string[], walletAddress: string): Promise<number> {
+  const result = await rpcCall(rpcs, 'eth_getBalance', [walletAddress, 'latest'])
+  return result?.result ? parseInt(result.result as string, 16) / 1e18 : 0
 }
 
 async function fetchSolanaBalance(mintAddress: string, walletAddress: string): Promise<number> {
@@ -151,23 +133,30 @@ async function fetchDiviBalance(address: string): Promise<number> {
   } catch { return 0 }
 }
 
-async function fetchEvmNfts(nftRpcUrl: string, contractAddress: string, walletAddress: string): Promise<Record<string, unknown>[]> {
-  try {
-    const params = new URLSearchParams({
-      owner: walletAddress,
-      'contractAddresses[]': contractAddress,
-      withMetadata: 'true',
-      pageSize: '100',
-    })
-    const res = await fetch(`${nftRpcUrl}/getNFTsForOwner?${params}`, { signal: AbortSignal.timeout(10000) })
-    if (!res.ok) return []
-    const data = await res.json()
-    return (data.ownedNfts || []).map((n: Record<string, unknown>) => {
-      const raw = (n.raw || {}) as Record<string, unknown>
-      const meta = (raw.metadata || {}) as Record<string, unknown>
-      return { tokenId: n.tokenId, name: n.name, attributes: meta.attributes || [] }
-    })
-  } catch { return [] }
+/** Our own collections come from the chain and our stored traits. Others need Alchemy for traits. */
+async function fetchEvmNfts(evmChain: string, contractAddress: string, walletAddress: string, needTraits: boolean): Promise<Record<string, unknown>[]> {
+  const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+  const ours = await heldLwNfts(db, evmChain, contractAddress, [walletAddress])
+  if (ours) return ours.map((n) => ({ ...n }))
+  if (!needTraits) {
+    try {
+      return Array.from({ length: await heldCount(evmChain, contractAddress, [walletAddress]) }, () => ({}))
+    } catch { /* not a plain ERC-721, so ask Alchemy */ }
+  }
+  const params = new URLSearchParams({
+    owner: walletAddress,
+    'contractAddresses[]': contractAddress,
+    withMetadata: 'true',
+    pageSize: '100',
+  })
+  const res = await fetch(`${ALLOWED_NFT_RPC[evmChain]}/getNFTsForOwner?${params}`, { signal: AbortSignal.timeout(10000) })
+  if (!res.ok) throw new Error(`NFT lookup failed (${res.status})`)
+  const data = await res.json()
+  return (data.ownedNfts || []).map((n: Record<string, unknown>) => {
+    const raw = (n.raw || {}) as Record<string, unknown>
+    const meta = (raw.metadata || {}) as Record<string, unknown>
+    return { tokenId: n.tokenId, name: n.name, attributes: meta.attributes || [] }
+  })
 }
 
 async function fetchSolanaNfts(walletAddress: string, collectionAddress?: string): Promise<Record<string, unknown>[]> {
@@ -413,9 +402,9 @@ async function evaluateRule(userId: string, rule: GateRule): Promise<GateResult>
       let found = false
       for (const w of wallets) {
         if (w.chain_type === 'evm') {
-          const nftRpc = ALLOWED_NFT_RPC[rule.evm_chain || 'ethereum']
-          if (!nftRpc) continue
-          const nfts = await fetchEvmNfts(nftRpc, rule.collection, w.wallet_address)
+          const evmChain = rule.evm_chain || 'ethereum'
+          if (!Object.hasOwn(ALLOWED_NFT_RPC, evmChain)) continue
+          const nfts = await fetchEvmNfts(evmChain, rule.collection, w.wallet_address, false)
           if (nfts.length > 0) { found = true; break }
         } else if (w.chain_type === 'solana') {
           const nfts = await fetchSolanaNfts(w.wallet_address, rule.collection)
@@ -437,9 +426,9 @@ async function evaluateRule(userId: string, rule: GateRule): Promise<GateResult>
         let nftData: Record<string, unknown>[] = []
 
         if (w.chain_type === 'evm') {
-          const nftRpc = ALLOWED_NFT_RPC[rule.evm_chain || 'ethereum']
-          if (!nftRpc) continue
-          nftData = await fetchEvmNfts(nftRpc, rule.collection, w.wallet_address)
+          const evmChain = rule.evm_chain || 'ethereum'
+          if (!Object.hasOwn(ALLOWED_NFT_RPC, evmChain)) continue
+          nftData = await fetchEvmNfts(evmChain, rule.collection, w.wallet_address, true)
         } else if (w.chain_type === 'solana') {
           const items = await fetchSolanaNfts(w.wallet_address, rule.collection)
           nftData = items.map(i => {
@@ -481,9 +470,9 @@ async function evaluateRule(userId: string, rule: GateRule): Promise<GateResult>
 
       for (const w of wallets) {
         if (w.chain_type === 'evm') {
-          const nftRpc = ALLOWED_NFT_RPC[rule.evm_chain || 'ethereum']
-          if (!nftRpc) continue
-          const nfts = await fetchEvmNfts(nftRpc, rule.collection, w.wallet_address)
+          const evmChain = rule.evm_chain || 'ethereum'
+          if (!Object.hasOwn(ALLOWED_NFT_RPC, evmChain)) continue
+          const nfts = await fetchEvmNfts(evmChain, rule.collection, w.wallet_address, false)
           totalCount += nfts.length
         } else if (w.chain_type === 'solana') {
           const nfts = await fetchSolanaNfts(w.wallet_address, rule.collection)
