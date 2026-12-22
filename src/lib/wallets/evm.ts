@@ -5,6 +5,7 @@
 
 import { http, createConfig } from 'wagmi'
 import { mainnet, polygon, base, bsc } from 'wagmi/chains'
+import { connect, getAccount, signMessage } from 'wagmi/actions'
 import { metaMask } from 'wagmi/connectors'
 import type { ConnectedWallet } from './types'
 import { shortenAddress } from './types'
@@ -44,4 +45,12 @@ export function formatEvmWallet(address: string, chainId: number): ConnectedWall
     chainId,
     chainName: getChainName(chainId),
   }
+}
+
+/** Signs with one particular account, connecting MetaMask first if needed. */
+export async function signAsEvm(address: string, message: string): Promise<string> {
+  if (getAccount(evmConfig).status !== 'connected') await connect(evmConfig, { connector: evmConfig.connectors[0] })
+  const account = (getAccount(evmConfig).addresses ?? []).find((a) => a.toLowerCase() === address.toLowerCase())
+  if (!account) throw new Error(`This Portal is in ${shortenAddress(address)}. Connect that account in MetaMask, then try again.`)
+  return signMessage(evmConfig, { account, message })
 }

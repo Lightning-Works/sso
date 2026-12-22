@@ -5,7 +5,9 @@ import { Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { NftGrid, type NftItem } from '@/components/NftGrid'
 import { extractTier } from '@/lib/comics/tier'
+import { PortalMirror } from '@/components/portals/PortalMirror'
 import { isPortalContract } from '@/lib/portals/config'
+import { PORTAL_MIRROR_OPEN } from '@/lib/portals/mirror/destinations'
 
 interface LwContract {
   id: number
@@ -133,6 +135,7 @@ function LwWalletContent() {
   const [forging, setForging] = useState(false)
   const [showForgeConfirm, setShowForgeConfirm] = useState(false)
   const [isSuperadmin, setIsSuperadmin] = useState(false)
+  const [portalView, setPortalView] = useState<'mine' | 'mirror'>('mine')
   // Live loans for the signed-in user (outgoing greys lent-out cards;
   // incoming populates the "Loaned to Me" pseudo-contract).
   const [outgoingLoans, setOutgoingLoans] = useState<OutgoingLoan[]>([])
@@ -319,6 +322,9 @@ function LwWalletContent() {
   const selectedNfts = selectedContract ? allNfts[selectedContract] || [] : []
   const onLoanedToMe = selectedContract === LOANED_TO_ME_PSEUDO_ID
   const onPortals = !!selectedContractData && isPortalContract(selectedContractData.chain, selectedContractData.contract_address)
+
+  const canMirror = onPortals && (PORTAL_MIRROR_OPEN || isSuperadmin)
+  const mirroring = canMirror && portalView === 'mirror'
 
   // Auto-select "Loaned to Me" for brand-new users (no real contracts of
   // their own) once their incoming loans load.
@@ -510,7 +516,13 @@ function LwWalletContent() {
                     <img src={CHAIN_ICONS[selectedContractData.chain]} alt={selectedContractData.chain} style={{ width: '20px', height: '20px', borderRadius: '4px' }} />
                   )}
                 </h2>
-                <NftGrid
+                {canMirror && (
+                  <div className="lw-tabs" role="tablist">
+                    <button role="tab" aria-selected={!mirroring} className="lw-tab" onClick={() => setPortalView('mine')}>My Portals</button>
+                    <button role="tab" aria-selected={mirroring} className="lw-tab" onClick={() => setPortalView('mirror')}>Portal Mirror</button>
+                  </div>
+                )}
+                {mirroring ? <PortalMirror /> : <NftGrid
                   nfts={visibleNftItems}
                   aspectRatio={onPortals ? '1 / 1' : '5 / 7'}
                   columns={5}
@@ -519,7 +531,7 @@ function LwWalletContent() {
                   isSuperadmin={isSuperadmin}
                   onLoansChanged={refreshLoans}
                   showViewTabs={false}
-                />
+                />}
               </div>
             )}
           </>

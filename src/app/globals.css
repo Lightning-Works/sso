@@ -51,6 +51,16 @@
   --lw-font-display: 'Bebas Neue', sans-serif;
   --lw-font-body: 'Open Sans', sans-serif;
 
+  /* Pop-up panels */
+  --lw-overlay: rgba(0, 0, 0, 0.85);
+  --lw-modal-bg: #1a1a1c;
+  --lw-modal-width: 26rem;
+  --lw-modal-shadow: 0 0 15px 5px rgba(80, 40, 200, 0.5), 0 0 40px 15px rgba(60, 30, 160, 0.35);
+
+  /* Portal cards */
+  --lw-card-min: 7.5rem;
+  --lw-spent-filter: grayscale(1) brightness(0.45);
+
   /* Sizes */
   --lw-logo-height: 48px;
   --lw-panel-max-width: 448px;
@@ -519,4 +529,170 @@ input.lw-input::placeholder {
 .lw-connected {
   color: var(--lw-success);
   font-size: 0.875rem;
+}
+
+/* ============================================
+   POP-UP PANEL (components/Modal.tsx)
+   ============================================ */
+
+.lw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: var(--lw-overlay);
+}
+
+.lw-modal {
+  width: 100%;
+  max-width: var(--lw-modal-width);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 1.5rem;
+  border-radius: calc(var(--lw-radius) * 2);
+  background-color: var(--lw-modal-bg);
+  box-shadow: var(--lw-modal-shadow);
+  outline: none;
+  scrollbar-color: var(--lw-purple) transparent;
+}
+
+/* ============================================
+   TABS AND CHOICE LISTS
+   ============================================ */
+
+.lw-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.lw-tab,
+.lw-choice {
+  flex: 1;
+  padding: 0.65rem 1rem;
+  border: 2px solid transparent;
+  border-radius: var(--lw-radius-sm);
+  background-color: var(--lw-wallet-row-bg);
+  color: var(--lw-text-secondary);
+  font-family: var(--lw-font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.lw-tab:hover,
+.lw-choice:hover:not(:disabled) {
+  background-color: var(--lw-bg-input-hover);
+}
+
+.lw-tab[aria-selected='true'],
+.lw-choice[aria-checked='true'] {
+  border-color: var(--lw-purple);
+  color: var(--lw-text-white);
+}
+
+.lw-tab:focus-visible,
+.lw-choice:focus-visible,
+.lw-mirror-card .lw-btn:focus-visible,
+.lw-modal .lw-btn:focus-visible {
+  outline: 2px solid var(--lw-purple-hover);
+  outline-offset: 2px;
+}
+
+.lw-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lw-choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ============================================
+   PORTAL MIRROR
+   ============================================ */
+
+.lw-mirror-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--lw-card-min), 1fr));
+  gap: 0.75rem;
+}
+
+.lw-mirror-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem;
+  border-radius: var(--lw-radius);
+  background-color: var(--lw-wallet-row-bg);
+}
+
+.lw-mirror-card img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.lw-mirror-card.spent img {
+  filter: var(--lw-spent-filter);
+}
+
+.lw-mirror-card.spent .lw-mirror-name {
+  color: var(--lw-text-muted);
+}
+
+.lw-mirror-name {
+  margin-top: 0.5rem;
+  color: var(--lw-text-white);
+  font-weight: 600;
+}
+
+.lw-mirror-tier,
+.lw-mirror-dest span {
+  color: var(--lw-text-secondary);
+  font-size: 0.8rem;
+}
+
+.lw-mirror-dest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+  text-align: center;
+}
+
+.lw-mirror-state {
+  padding: 0.6rem 0.25rem;
+  color: var(--lw-text-secondary);
+  font-size: 0.8rem;
+}
+
+.lw-mirror-state.progress {
+  color: var(--lw-purple-hover);
+}
+
+.lw-mirror-note {
+  color: var(--lw-text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.lw-mirror-hero {
+  display: block;
+  width: 60%;
+  margin: 0 auto 1rem;
+}
+
+.lw-mirror-center {
+  align-self: center;
+  padding: 0.6rem 1.5rem;
+}
+
+.lw-modal .lw-form {
+  margin-top: 1rem;
 }

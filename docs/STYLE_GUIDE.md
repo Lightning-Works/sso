@@ -1,0 +1,23 @@
+# LW-SSO style guide
+
+**The look:** dark, black glass panels on a grey page, purple for anything active, Bebas Neue headings, Open Sans text.
+
+**One place for styling:** `src/app/globals.css`. The named values are at the top (`--lw-...`), the shared classes below.
+`src/lib/theme.ts` lets an app or company override some of them on the login page. Never write a colour, size, font or
+shadow in a component: add a named value first. Older screens still have some written in; move them when you touch them.
+
+| Need | Use |
+|---|---|
+| Button | `.lw-btn` with `.lw-btn-primary` (main action) or `.lw-btn-connect` (everything else) |
+| Pop-up panel | `src/components/Modal.tsx` |
+| Tabs | `.lw-tabs` and `.lw-tab` with `aria-selected` |
+| Pick one from a short list | `.lw-choice-list` and `.lw-choice` with `aria-checked` |
+| Text box | `.lw-input` |
+| Section and its title | `.lw-section`, `.lw-section-title` |
+| Working | `.lw-dots` |
+| Error, success | `.lw-error`, `.lw-success` |
+| NFT grid with menus and viewer | `src/components/NftGrid.tsx` |
+| Dropdown, tooltip | None yet. Build a shared one before the first use |
+
+**Rules:** no browser-default select, tooltip, alert or confirm. No information only on hover. Phone layout first. No
+helper text or toasts unless Geoff asked. Links to other sites open in a new tab with `rel="noopener"`.
