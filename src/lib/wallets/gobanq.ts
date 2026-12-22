@@ -30,7 +30,13 @@ export async function linkGobanqWallet(): Promise<void> {
     if (!call) return
     waiting.delete(e.data.id)
     if (e.data.ok) call.resolve(e.data.payload)
-    else call.reject(new Error(e.data.error?.code === 'USER_CANCELLED' ? 'cancelled' : e.data.error?.message || 'The wallet had a problem.'))
+    else {
+      const code = e.data.error?.code
+      call.reject(new Error(
+        code === 'USER_CANCELLED' ? 'cancelled'
+        : code === 'NOT_PERMITTED' ? 'Finish what you were doing in your GoBanq wallet, go back to its home screen, then try again.'
+        : e.data.error?.message || 'The wallet had a problem.'))
+    }
   }
   window.addEventListener('message', listen)
   const watch = setInterval(() => win.closed && onGone(new Error('cancelled')), 500)
