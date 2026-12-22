@@ -500,12 +500,6 @@ export async function syncContractChunk(
   const rpcs = getChainRpcs(chain)
   const alchemyUrl = getAlchemyNftUrl(chain)
 
-  // On first chunk, get all token IDs and store them
-  if (chunk === 0) {
-    // Clear old data
-    await supabase.from('lw_nft_data').delete().eq('contract_id', contractId)
-  }
-
   // Get all token IDs (same fallback chain as fetchEvmContractNfts)
   let tokenIds = await getTokenIds(alchemyUrl, contract.contract_address)
 
@@ -532,6 +526,14 @@ export async function syncContractChunk(
   // Filter burned
   const burnedIds = await getBurnedIds(alchemyUrl, contract.contract_address)
   const liveIds = tokenIds.filter(id => !burnedIds.has(id))
+
+  // Remove only NFTs known to be burned
+  if (chunk === 0) {
+    const burned = [...burnedIds]
+    for (let i = 0; i < burned.length; i += 50) {
+      await supabase.from('lw_nft_data').delete().eq('contract_id', contractId).in('token_id', burned.slice(i, i + 50))
+    }
+  }
 
   // Get this chunk's slice
   const start = chunk * chunkSize
@@ -581,7 +583,11 @@ export async function syncContractChunk(
       owner: (n.owner || null) as string | null,
       extra_data: n,
     }))
+    // Replace only what was just loaded. An NFT whose link failed keeps its stored copy.
     for (let i = 0; i < rows.length; i += 50) {
+      const { error: clearError } = await supabase.from('lw_nft_data').delete().eq('contract_id', contractId)
+        .in('token_id', rows.slice(i, i + 50).map(r => r.token_id))
+      if (clearError) throw new Error(`Batch clear failed: ${clearError.message}`)
       const { error } = await supabase.from('lw_nft_data').insert(rows.slice(i, i + 50))
       if (error) throw new Error(`Batch insert failed: ${error.message}`)
     }

@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { isPortalContract, PORTAL_TAB_NAME } from '@/lib/portals/config'
+import { portalsOwnedBy } from '@/lib/portals/owners'
 
 const ALCHEMY_KEY = process.env.ALCHEMY_API_KEY || process.env.NEXT_PUBLIC_ALCHEMY_API_KEY || ''
 
@@ -39,6 +41,19 @@ export async function POST(request: Request) {
   const contractsWithNfts: unknown[] = []
 
   for (const contract of allContracts) {
+    if (isPortalContract(contract.chain, contract.contract_address)) {
+      try {
+        const portals = await portalsOwnedBy(walletAddresses, contract.id)
+        if (portals.length > 0) {
+          owned[contract.id] = portals
+          contractsWithNfts.push({ ...contract, collection_name: PORTAL_TAB_NAME })
+        }
+      } catch (e) {
+        console.error('portal owners failed:', (e as Error).message)
+      }
+      continue
+    }
+
     const alchemyUrl = CHAIN_ALCHEMY[contract.chain]
     const ownedTokenIds: Set<string> = new Set()
 

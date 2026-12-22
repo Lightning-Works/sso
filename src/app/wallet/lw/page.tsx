@@ -5,6 +5,7 @@ import { Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { NftGrid, type NftItem } from '@/components/NftGrid'
 import { extractTier } from '@/lib/comics/tier'
+import { isPortalContract } from '@/lib/portals/config'
 
 interface LwContract {
   id: number
@@ -317,6 +318,7 @@ function LwWalletContent() {
   const selectedContractData = contracts.find(c => c.id === selectedContract)
   const selectedNfts = selectedContract ? allNfts[selectedContract] || [] : []
   const onLoanedToMe = selectedContract === LOANED_TO_ME_PSEUDO_ID
+  const onPortals = !!selectedContractData && isPortalContract(selectedContractData.chain, selectedContractData.contract_address)
 
   // Auto-select "Loaned to Me" for brand-new users (no real contracts of
   // their own) once their incoming loans load.
@@ -355,7 +357,7 @@ function LwWalletContent() {
             <p style={{ color: 'var(--lw-text-muted)', fontSize: '0.9rem', marginTop: '0.25rem' }}>Your Digital Collectibles</p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            {selectedContractData && (
+            {selectedContractData && !onPortals && (
               <button
                 onClick={() => { setForgeMode(!forgeMode); setForgeSelections([]); setShowForgeConfirm(false); setForgeMessage('') }}
                 className="lw-btn"
@@ -431,7 +433,7 @@ function LwWalletContent() {
                 return (
                   <button
                     key={col.id}
-                    onClick={() => { setSelectedContract(col.id); setForgeSelections([]); setShowForgeConfirm(false) }}
+                    onClick={() => { setSelectedContract(col.id); setForgeMode(false); setForgeSelections([]); setShowForgeConfirm(false) }}
                     style={{
                       position: 'relative', height: '70px', borderRadius: '8px',
                       border: isSelected ? '2px solid var(--lw-purple, #6a24fa)' : '2px solid transparent',
@@ -510,7 +512,7 @@ function LwWalletContent() {
                 </h2>
                 <NftGrid
                   nfts={visibleNftItems}
-                  aspectRatio="5 / 7"
+                  aspectRatio={onPortals ? '1 / 1' : '5 / 7'}
                   columns={5}
                   mobileColumns={3}
                   storageKey={onLoanedToMe ? 'nft-tags-lw-loans' : `nft-tags-lw-${selectedContractData!.contract_address}`}
