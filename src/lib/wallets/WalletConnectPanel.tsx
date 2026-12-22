@@ -155,9 +155,12 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     select(adapter.name)
     // Small delay to let the adapter register the selection
     await new Promise(resolve => setTimeout(resolve, 300))
-    if (!adapter.connected) await adapter.connect()
+    if (!adapter.connected) {
+      // A locked wallet can turn down the first request while you type its password, so ask once more.
+      try { await adapter.connect() } catch { await adapter.connect() }
+    }
     const address = adapter.publicKey?.toBase58()
-    if (!address) return
+    if (!address) throw new Error(`${adapter.name} didn't share an address. Open ${adapter.name}, unlock it, and try again.`)
     if (only && address !== only) {
       await adapter.disconnect()
       throw new Error(`Switch to ${shortenAddress(only)} in ${adapter.name}, then try again.`)
