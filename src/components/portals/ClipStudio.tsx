@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { CopyButton } from '@/components/CopyButton'
+import { PanZoomView } from '@/components/PanZoom'
 import { characterById, pictureUrl, sourceOf } from '@/lib/portals/design/catalog'
 import { PROMPT_MAX, type ClipPrice, type ClipView, type Pick } from '@/lib/portals/design/types'
 import { postJson } from './postJson'
@@ -58,10 +60,7 @@ function ClipCard({ number, pick, clips, price, divigo, onChoose, onClip }: {
   return (
     <section className="lw-clip-card">
       <div className="lw-clip-view">
-        {shown?.video
-          ? <video key={shown.id} src={shown.video} poster={pictureUrl(pick.image)} autoPlay loop muted playsInline />
-          // eslint-disable-next-line @next/next/no-img-element
-          : <img src={pictureUrl(pick.image)} alt="" />}
+        <PanZoomView view={pick.view} image={pictureUrl(pick.image)} video={shown?.video} />
         <span className="lw-pick-number">{number}</span>
       </div>
       <div className="lw-clip-side">
@@ -129,16 +128,11 @@ function PayPanel({ id, pay, divigo }: { id: string; pay: { divi: string; addres
 }
 
 function CopyRow({ label, text, suffix = '' }: { label: string; text: string; suffix?: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => navigator.clipboard.writeText(text).then(() => {
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }, () => {})
   return (
     <div className="lw-pay-row">
       <span className="lw-row-label">{label}</span>
       <span className="lw-pay-value">{text}{suffix}</span>
-      <button className="lw-btn lw-btn-connect" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <CopyButton text={text} />
     </div>
   )
 }

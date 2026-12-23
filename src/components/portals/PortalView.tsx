@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { WHOLE, viewStyle } from '@/lib/panZoom'
 import { FRAME_HOLE, frameUrl } from '@/lib/portals/design/frame'
 import type { PortalSlide } from '@/lib/portals/design/types'
 
@@ -29,10 +30,10 @@ export function PortalView({ tier, slides }: { tier: string; slides: PortalSlide
     <div className="lw-portal" style={{ '--lw-portal-hole': `${FRAME_HOLE * 100}%` } as React.CSSProperties}>
       <div className="lw-portal-inside">
         {slides.map((s, i) => s.video ? (
-          <video key={s.video} ref={(el) => { videos.current[i] = el }} className={i === now ? 'on' : ''} src={s.video} poster={s.image} muted playsInline preload="auto" onEnded={next} aria-label={s.name} />
+          <video key={s.video} ref={(el) => { videos.current[i] = el }} className={i === now ? 'on' : ''} style={viewStyle(s.view ?? WHOLE)} src={s.video} poster={s.image} muted playsInline preload="auto" onEnded={next} aria-label={s.name} />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img key={s.image} className={i === now ? 'on' : ''} src={s.image} alt={s.name} />
+          <img key={s.image} className={i === now ? 'on' : ''} style={viewStyle(s.view ?? WHOLE)} src={s.image} alt={s.name} />
         ))}
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}

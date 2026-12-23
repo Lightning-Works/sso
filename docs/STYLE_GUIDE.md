@@ -17,6 +17,9 @@ shadow in a component: add a named value first. Older screens still have some wr
 | Working | `.lw-dots` |
 | Error, success | `.lw-error`, `.lw-success` |
 | Choose pictures from a grid, numbered in order | `.lw-pick-grid`, `.lw-pick-card` with `aria-pressed`, `.lw-pick-tray` (`src/components/portals/CharacterChooser.tsx`) |
+| Let someone zoom and move a picture, never leaving an empty edge | `src/components/PanZoom.tsx` (the maths is `src/lib/panZoom.ts`, also used by the server) |
+| Copy button | `src/components/CopyButton.tsx` |
+| Add or make a Divi address | `src/components/divi/DiviNew.tsx`; show its secrets with `DiviReveal.tsx` |
 | A Portal with its characters | `src/components/portals/PortalView.tsx` |
 | NFT grid with menus and viewer | `src/components/NftGrid.tsx` |
 | Dropdown, tooltip | None yet. Build a shared one before the first use |

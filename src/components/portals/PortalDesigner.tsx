@@ -81,7 +81,7 @@ export function PortalDesigner({ portal, destination, result, onResult, onClose 
 
   const { picks, clips } = screen
   const full = picks.length === PICKS
-  const slides: PortalSlide[] = picks.map((p) => ({ name: characterById(p.image)!.name, image: pictureUrl(p.image), video: clips.find((c) => c.id === p.clip)?.video ?? null }))
+  const slides: PortalSlide[] = picks.map((p) => ({ name: characterById(p.image)!.name, image: pictureUrl(p.image), video: clips.find((c) => c.id === p.clip)?.video ?? null, view: p.view }))
   const addClip = (clip: ClipView) => setScreen((s) => s && { ...s, clips: [...s.clips.filter((c) => c.id !== clip.id), clip] })
 
   return (

@@ -26,7 +26,7 @@ export interface MirrorClaim {
 
 export function mirrorMessage(c: MirrorClaim, secret: string): string {
   const code = createHmac('sha256', secret)
-    .update(JSON.stringify(['portal-mirror-v2', PORTAL_CONTRACT, c.userId, c.account, c.tokenId, c.owner, c.destination, c.network, c.destWallet, c.design.map((p) => [p.image, p.clip]), c.at]))
+    .update(JSON.stringify(['portal-mirror-v3', PORTAL_CONTRACT, c.userId, c.account, c.tokenId, c.owner, c.destination, c.network, c.destWallet, c.design.map((p) => [p.image, p.clip, p.view.x, p.view.y, p.view.zoom]), c.at]))
     .digest('hex')
     .slice(0, 32)
   return [

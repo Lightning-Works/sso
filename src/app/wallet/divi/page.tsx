@@ -8,10 +8,14 @@ import { getTokenPrices } from '@/lib/wallets/balances/prices'
 import { validateDiviAddress } from '@/lib/wallets/divi'
 import { createClient } from '@/lib/supabase/client'
 import { DiviGoWalletPanel } from '@/components/DiviGoWalletPanel'
+import { Modal } from '@/components/Modal'
+import { DiviNew } from '@/components/divi/DiviNew'
+import { DiviReveal } from '@/components/divi/DiviReveal'
+import { myDiviWallets, nameDiviAddress } from '@/lib/wallets/diviWallets'
 
 interface Favorite { id: string; address: string; label: string | null }
 interface Breakdown { spendable: number; staked: number; total: number }
-interface Row { key: string; favId: string | null; address: string; label: string | null; bd: Breakdown }
+interface Row { key: string; favId: string | null; address: string; label: string | null; bd: Breakdown; mine: boolean }
 
 const EXPLORER = (a: string) =>
   `https://chainz.cryptoid.info/divi/address.dws?${encodeURIComponent(a)}.htm`
@@ -62,6 +66,9 @@ function DiviPortfolioContent() {
   const [msg, setMsg] = useState('')
   // Add-address modal, opened by the + NEW ADDRESS header button.
   const [showAddModal, setShowAddModal] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [revealing, setRevealing] = useState<Row | null>(null)
+  const [renaming, setRenaming] = useState<Row | null>(null)
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => setUserId(user?.id ?? null))
@@ -69,21 +76,28 @@ function DiviPortfolioContent() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data: favData } = await supabase
-      .from('favorite_addresses')
-      .select('id, address, label')
-      .eq('chain', 'divi')
-      .order('created_at', { ascending: false })
+    const [{ data: favData }, made] = await Promise.all([
+      supabase
+        .from('favorite_addresses')
+        .select('id, address, label')
+        .eq('chain', 'divi')
+        .order('created_at', { ascending: false }),
+      myDiviWallets().catch(() => [] as string[]),
+    ])
     const favs = (favData as Favorite[]) || []
+    const mine = new Set(made)
+    // Made here but not in the saved list: it must still show, since its recovery phrase is only reachable from here.
+    const unnamed = made.filter(a => !favs.some(f => f.address === a))
 
     // A ?address= that isn't saved yet is shown as a transient row at the top.
-    const transient = queryAddr && !favs.some(f => f.address === queryAddr) && validateDiviAddress(queryAddr)
+    const transient = queryAddr && !mine.has(queryAddr) && !favs.some(f => f.address === queryAddr) && validateDiviAddress(queryAddr)
       ? { id: null as string | null, address: queryAddr, label: null as string | null }
       : null
 
     const entries = [
       ...(transient ? [transient] : []),
       ...favs.map(f => ({ id: f.id as string | null, address: f.address, label: f.label })),
+      ...unnamed.map(a => ({ id: null as string | null, address: a, label: null as string | null })),
     ]
 
     const [prices, ...bds] = await Promise.all([
@@ -98,11 +112,12 @@ function DiviPortfolioContent() {
       address: e.address,
       label: e.label,
       bd: bds[i] as Breakdown,
+      mine: mine.has(e.address),
     }))
 
     // Transient (the one being viewed) stays on top; the rest sort by most DIVI.
-    const transientRows = built.filter(r => r.favId === null)
-    const favRows = built.filter(r => r.favId !== null).sort((a, b) => b.bd.total - a.bd.total)
+    const transientRows = built.filter(r => r.favId === null && !r.mine)
+    const favRows = built.filter(r => r.favId !== null || r.mine).sort((a, b) => b.bd.total - a.bd.total)
     const ordered = [...transientRows, ...favRows]
 
     setRows(ordered)
@@ -148,13 +163,13 @@ function DiviPortfolioContent() {
           {/* Header: Divi logo + total USD. The +NEW ADDRESS button sits
               next to the wallet name so the add-address form can live in
               a modal rather than a permanent section. */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.9rem' }}>
               <DiviLogo size={48} />
               <h1 style={{ margin: 0, color: 'var(--lw-text-white)', fontFamily: 'var(--lw-font-display)', fontSize: '1.6rem' }}>Divi Portfolio</h1>
               {userId && (
                 <button
-                  onClick={() => { setMsg(''); setNewAddr(''); setNewLabel(''); setShowAddModal(true) }}
+                  onClick={() => { setMsg(''); setNewAddr(''); setNewLabel(''); setAdding(true) }}
                   style={{
                     background: 'transparent',
                     color: 'var(--lw-text-secondary)',
@@ -167,13 +182,12 @@ function DiviPortfolioContent() {
                     cursor: 'pointer',
                     whiteSpace: 'nowrap',
                   }}
-                  title="Save a new Divi address"
                 >
                   + NEW ADDRESS
                 </button>
               )}
             </div>
-            <div style={{ textAlign: 'right' }}>
+            <div style={{ textAlign: 'right', marginLeft: 'auto' }}>
               <div style={{ color: 'var(--lw-text-white)', fontSize: '1.5rem', fontWeight: 600 }}>
                 {loading ? '—' : price ? fmtUsd(totalUsd) : '—'}
               </div>
@@ -194,7 +208,7 @@ function DiviPortfolioContent() {
             <p style={{ color: 'var(--lw-text-secondary)', textAlign: 'center', padding: '2.5rem 0' }}>Loading balances</p>
           ) : rows.length === 0 ? (
             <p style={{ color: 'var(--lw-text-muted)', textAlign: 'center', padding: '2rem 0', fontSize: '0.9rem' }}>
-              No Divi addresses yet. {userId ? <>Use <strong>+ NEW ADDRESS</strong> above to save one.</> : <><a href="/login" className="lw-link">Sign in</a> to save Divi addresses.</>}
+              No Divi addresses yet. {userId ? <>Use <strong>+ NEW ADDRESS</strong> above.</> : <><a href="/login" className="lw-link">Sign in</a> to save Divi addresses.</>}
             </p>
           ) : rows.map(r => {
             const open = expandedKey === r.key
@@ -207,7 +221,7 @@ function DiviPortfolioContent() {
                 >
                   <div style={{ minWidth: 0 }}>
                     <div style={{ color: 'var(--lw-text-white)', fontWeight: 500 }}>
-                      {r.label || (r.favId ? 'Saved address' : 'Viewing')}
+                      {r.label || (r.mine ? 'My Divi address' : r.favId ? 'Saved address' : 'Viewing')}
                     </div>
                     <div style={{ color: 'var(--lw-text-muted)', fontSize: '0.72rem', fontFamily: 'monospace', wordBreak: 'break-all' }}>
                       {r.address}
@@ -253,7 +267,9 @@ function DiviPortfolioContent() {
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <a href={EXPLORER(r.address)} target="_blank" rel="noopener noreferrer" className="lw-btn lw-btn-secondary"
                         style={{ width: 'auto', padding: '0.3rem 0.9rem', fontSize: '0.78rem', textDecoration: 'none' }}>Explorer ↗</a>
-                      {r.favId
+                      {r.mine && <button onClick={() => setRevealing(r)} className="lw-btn lw-btn-connect lw-btn-small">Recovery phrase and private key</button>}
+                      {userId && (r.favId || r.mine) && <button onClick={() => { setNewLabel(r.label || ''); setRenaming(r) }} className="lw-btn lw-btn-connect lw-btn-small">Label</button>}
+                      {r.mine ? null : r.favId
                         ? <button onClick={() => removeFavorite(r.favId!)} className="lw-btn" style={{ width: 'auto', padding: '0.3rem 0.9rem', fontSize: '0.78rem', backgroundColor: 'rgba(255,68,68,0.12)', color: 'var(--lw-error)', cursor: 'pointer' }}>Remove</button>
                         : userId && <button onClick={() => addFavorite(r.address, '')} className="lw-btn lw-btn-secondary" style={{ width: 'auto', padding: '0.3rem 0.9rem', fontSize: '0.78rem' }}>★ Save</button>}
                     </div>
@@ -262,6 +278,25 @@ function DiviPortfolioContent() {
               </div>
             )
           })}
+
+          {adding && userId && <DiviNew userId={userId} haveLabel="Save one I already have" onHave={() => { setAdding(false); setShowAddModal(true) }} onDone={load} onClose={() => setAdding(false)} />}
+          {revealing && <DiviReveal address={revealing.address} name={revealing.label || 'My Divi address'} onClose={() => setRevealing(null)} />}
+          {renaming && userId && (
+            <Modal title="Label" onClose={() => setRenaming(null)}>
+              <form className="lw-form" onSubmit={async (e) => {
+                e.preventDefault()
+                try {
+                  await nameDiviAddress(userId, renaming.address, newLabel)
+                  setRenaming(null)
+                  load()
+                } catch (err) { setMsg('Error: ' + (err as Error).message); setRenaming(null) }
+              }}>
+                <input type="text" className="lw-input" value={newLabel} maxLength={60} aria-label="Label" autoComplete="off" autoFocus onChange={e => setNewLabel(e.target.value)} />
+                <button type="submit" className="lw-btn lw-btn-primary">Save</button>
+                <button type="button" className="lw-btn lw-btn-connect lw-mirror-center" onClick={() => setRenaming(null)}>Cancel</button>
+              </form>
+            </Modal>
+          )}
 
           {/* Add-address modal — opens via + NEW ADDRESS in the header.
               Lives at the bottom of the JSX tree so it portals cleanly

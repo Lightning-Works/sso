@@ -1,5 +1,6 @@
 /** Checks, saves and describes the 5 choices. Server only. */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { tidyView, type View } from '@/lib/panZoom'
 import { MirrorError } from '../mirror/errors'
 import { characterById, clipUrl, pictureUrl, sourceOf } from './catalog'
 import { PICKS, type Pick, type PortalSlide } from './types'
@@ -8,22 +9,25 @@ import { PICKS, type Pick, type PortalSlide } from './types'
 export interface FinalPick extends Pick {
   name: string
   source: string
+  view: View
   /** Storage path of the chosen animation. */
   video: string | null
 }
 
-function shape(value: unknown): Pick[] {
+function shape(value: unknown): (Pick & { view: View })[] {
   if (!Array.isArray(value) || value.length > PICKS) throw new MirrorError(400, `Choose ${PICKS} characters.`)
   return value.map((p) => {
-    const { image, clip } = (p ?? {}) as Record<string, unknown>
+    const { image, clip, view: asked } = (p ?? {}) as Record<string, unknown>
     if (typeof image !== 'string' || !characterById(image)) throw new MirrorError(400, "One of those characters isn't available.")
     if (clip !== null && clip !== undefined && (typeof clip !== 'string' || !/^[0-9a-f-]{36}$/.test(clip))) throw new MirrorError(400, "One of those animations isn't available.")
-    return { image, clip: (clip as string | null | undefined) ?? null }
+    const view = tidyView(asked)
+    if (!view) throw new MirrorError(400, "That framing isn't right. Please adjust the picture again.")
+    return { image, clip: (clip as string | null | undefined) ?? null, view }
   })
 }
 
 /** Refuses any animation that isn't this user's, isn't finished, or is of another picture. */
-async function complete(db: SupabaseClient, userId: string, picks: Pick[]): Promise<FinalPick[]> {
+async function complete(db: SupabaseClient, userId: string, picks: (Pick & { view: View })[]): Promise<FinalPick[]> {
   const ids = picks.flatMap((p) => p.clip ?? [])
   const videos = new Map<string, { image: string; video: string }>()
   if (ids.length) {
@@ -60,4 +64,4 @@ export async function loadDraft(db: SupabaseClient, userId: string, tokenId: num
 }
 
 export const slides = (design: FinalPick[]): PortalSlide[] =>
-  design.map((p) => ({ name: p.name, image: pictureUrl(p.image), video: p.video && clipUrl(p.video) }))
+  design.map((p) => ({ name: p.name, image: pictureUrl(p.image), video: p.video && clipUrl(p.video), view: p.view }))

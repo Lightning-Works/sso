@@ -5,6 +5,7 @@ import { useWallet } from '@solana/wallet-adapter-react'
 import { useState, useCallback, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { connectWaxWallet } from './wax'
+import { DiviNew } from '@/components/divi/DiviNew'
 import { validateDiviAddress } from './divi'
 import { connectMetaMask, evmConfig, signAsEvm } from './evm'
 import { getChallenge, linkWallet, sendProof, toBase64, type Challenge } from './linkWallet'
@@ -197,6 +198,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
 
   // === DIVI ===
   const [diviModalOpen, setDiviModalOpen] = useState(false)
+  const [diviNew, setDiviNew] = useState(false)
   const [diviStep, setDiviStep] = useState(1)
   const [diviAddress, setDiviAddress] = useState('')
   const [diviChallenge, setDiviChallenge] = useState<Challenge | null>(null)
@@ -636,7 +638,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
         icon={<img src="/divi_logo.png" alt="Divi" width="24" height="24" style={{ borderRadius: '50%' }} />}
         provider="divi" chain="divi"
         isSaved={diviSaved}
-        onConnect={handleDiviOpen}
+        onConnect={() => { playClick(); setDiviNew(true) }}
         addresses={diviSavedWallets.map(w => w.address)}
       />
 
@@ -651,6 +653,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
       />
 
       {/* Divi Connect Modal */}
+      {diviNew && userId && <DiviNew userId={userId} haveLabel="Connect one I already have" onHave={() => { setDiviNew(false); handleDiviOpen() }} onDone={onWalletSaved} onClose={() => setDiviNew(false)} />}
       {diviModalOpen && (
         <div
           style={{

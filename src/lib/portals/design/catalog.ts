@@ -7,24 +7,20 @@ import list from './catalog.json'
 
 export interface Character {
   id: string
+  /** Its number on screen. Never reused or changed. */
+  number: number
   name: string
   universe: string
   comic: string | null
   villain: boolean
 }
 
-/** Everyone's first picture, then everyone's second, and so on, so the grid starts with the whole cast. */
-function castFirst(all: Character[]): Character[] {
-  const seen = new Map<string, number>()
-  const turn = all.map((c) => {
-    const n = seen.get(c.name) ?? 0
-    seen.set(c.name, n + 1)
-    return n
-  })
-  return all.map((c, i) => ({ c, turn: turn[i] })).sort((a, b) => a.turn - b.turn).map(({ c }) => c)
-}
+export const CHARACTERS = list as Character[]
 
-export const CHARACTERS = castFirst(list as Character[])
+/** By story universe. The list already comes in order, with every picture of one character together. */
+export const BY_UNIVERSE: { universe: string; characters: Character[] }[] = [...new Set(CHARACTERS.map((c) => c.universe))]
+  .map((universe) => ({ universe, characters: CHARACTERS.filter((c) => c.universe === universe) }))
+
 const BY_ID = new Map(CHARACTERS.map((c) => [c.id, c]))
 export const characterById = (id: string): Character | undefined => BY_ID.get(id)
 

@@ -1,4 +1,6 @@
 /** Shared by the browser and the server. */
+import type { View } from '@/lib/panZoom'
+
 export const PICKS = 5
 export const PROMPT_MAX = 300
 
@@ -6,6 +8,8 @@ export const PROMPT_MAX = 300
 export interface Pick {
   image: string
   clip: string | null
+  /** How the owner framed it. Missing on choices saved before framing existed. */
+  view?: View
 }
 
 export type ClipStatus = 'unpaid' | 'making' | 'ready' | 'failed'
@@ -39,4 +43,5 @@ export interface PortalSlide {
   name: string
   image: string
   video: string | null
+  view?: View
 }
