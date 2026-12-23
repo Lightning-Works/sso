@@ -27,7 +27,7 @@ export function MirrorConfirm({ portal, destination, result, onResult, onClose }
   const [wallet, setWallet] = useState(destination.wallets[0] ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  /** The account to pick, while MetaMask's account picker is open. */
+  /** The account to connect, while MetaMask's account picker is open. */
   const [choosing, setChoosing] = useState('')
   const [wrongAccount, setWrongAccount] = useState(false)
   const close = useCallback(() => onClose(), [onClose])
@@ -84,7 +84,7 @@ export function MirrorConfirm({ portal, destination, result, onResult, onClose }
           <p className="lw-mirror-note">Each Portal can be mirrored to a chain once. This can&apos;t be undone.</p>
           {error && <p className="lw-error" role="alert">{error}</p>}
           <button className="lw-btn lw-btn-primary" disabled={busy || !wallet} onClick={mirror}>
-            {busy ? <span className="lw-dots">{choosing ? `Choose ${choosing} in MetaMask` : 'Check your wallet'}</span> : wrongAccount ? 'Choose account' : 'Mirror'}
+            {busy ? <span className="lw-dots">{choosing ? `Connect ${choosing} in MetaMask` : 'Check your wallet'}</span> : wrongAccount ? 'Connect account' : 'Mirror'}
           </button>
           <button className="lw-btn lw-btn-connect lw-mirror-center" disabled={busy} onClick={close}>Cancel</button>
         </div>

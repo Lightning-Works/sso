@@ -50,31 +50,59 @@ export function formatEvmWallet(address: string, chainId: number): ConnectedWall
 
 type EvmProvider = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
+/** MetaMask by name. Never `window.ethereum`: with several wallets installed, Phantom and others take that over. */
+const metaMaskProvider = async () => await evmConfig.connectors[0].getProvider() as EvmProvider
+
+const shared = async (provider: EvmProvider) => (await provider.request({ method: 'eth_accounts' }) as string[] | null) ?? []
+
+const openPicker = (provider: EvmProvider) => provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
+
+const sign = async (provider: EvmProvider, account: string, message: string) =>
+  await provider.request({ method: 'personal_sign', params: [stringToHex(message), account] }) as string
+
 /** MetaMask is connected, but not with the account that has to sign. */
 export class WrongAccountError extends Error {}
 
 /**
  * Signs with one particular account. If this site can't see that account yet,
  * MetaMask's own account picker opens; `onChoose` runs just before it does.
+ *
+ * People often have several wallets installed, so the wallet this site is connected
+ * to (say Phantom) is only used if it holds the account. Otherwise it's always MetaMask.
  * Talks to the wallet directly because wagmi's account list lags behind the picker.
  */
 export async function signAsEvm(address: string, message: string, onChoose?: () => void): Promise<string> {
-  const connector = getAccount(evmConfig).connector ?? evmConfig.connectors[0]
-  const provider = await connector.getProvider() as EvmProvider
-  const shared = async () => (await provider.request({ method: 'eth_accounts' }) as string[] | null) ?? []
-  const find = (accounts: string[]) => accounts.find((a) => a.toLowerCase() === address.toLowerCase())
+  const find = (accounts: readonly string[]) => accounts.find((a) => a.toLowerCase() === address.toLowerCase())
 
-  let accounts = await shared()
+  const current = getAccount(evmConfig)
+  if (current.connector && find(current.addresses ?? [])) {
+    const provider = await current.connector.getProvider() as EvmProvider
+    const account = find(await shared(provider))
+    if (account) return sign(provider, account, message)
+  }
+
+  const provider = await metaMaskProvider()
+  let accounts = await shared(provider)
   if (!find(accounts)) {
     onChoose?.()
-    if (accounts.length === 0 && getAccount(evmConfig).status !== 'connected') {
-      await connect(evmConfig, { connector })
-    } else {
-      await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
-    }
-    accounts = await shared()
+    if (accounts.length === 0) await provider.request({ method: 'eth_requestAccounts', params: [] })
+    else await openPicker(provider)
+    accounts = await shared(provider)
   }
   const account = find(accounts)
-  if (!account) throw new WrongAccountError(`This Portal is in ${shortenAddress(address)}. Choose that account in MetaMask.`)
-  return await provider.request({ method: 'personal_sign', params: [stringToHex(message), account] }) as string
+  if (!account) throw new WrongAccountError(`${shortenAddress(address)} isn't connected to this site in MetaMask yet.`)
+  return sign(provider, account, message)
+}
+
+/**
+ * Connects MetaMask itself, even while the site is connected to another wallet, and
+ * returns the accounts it shares. `pick` opens MetaMask's account picker first.
+ */
+export async function connectMetaMask(pick = false): Promise<string[]> {
+  const provider = await metaMaskProvider()
+  if (pick) await openPicker(provider)
+  const connector = evmConfig.connectors[0]
+  const current = getAccount(evmConfig)
+  if (current.status !== 'connected' || current.connector.uid !== connector.uid) await connect(evmConfig, { connector })
+  return shared(provider)
 }
