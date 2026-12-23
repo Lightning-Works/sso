@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react'
 import { Modal } from '@/components/Modal'
 import type { MirrorScreen, MirrorView, PortalCard } from '@/lib/portals/mirror/destinations'
-import { signAsEvm } from '@/lib/wallets/evm'
+import { signAsEvm, WrongAccountError } from '@/lib/wallets/evm'
 import { shortenAddress } from '@/lib/wallets/types'
 
 async function post<T>(path: string, body: object): Promise<T> {
@@ -27,20 +27,27 @@ export function MirrorConfirm({ portal, destination, result, onResult, onClose }
   const [wallet, setWallet] = useState(destination.wallets[0] ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /** The account to pick, while MetaMask's account picker is open. */
+  const [choosing, setChoosing] = useState('')
+  const [wrongAccount, setWrongAccount] = useState(false)
   const close = useCallback(() => onClose(), [onClose])
 
   const mirror = async () => {
     setBusy(true)
     setError('')
+    setWrongAccount(false)
     try {
       const request = { tokenId: portal.tokenId, destination: destination.id, wallet }
       const { message, at, owner } = await post<{ message: string; at: number; owner: string }>('/api/portals/mirror/challenge', request)
-      const signature = await signAsEvm(owner, message)
+      const signature = await signAsEvm(owner, message, () => setChoosing(shortenAddress(owner)))
+      setChoosing('')
       onResult(await post<MirrorView>('/api/portals/mirror', { ...request, at, signature }))
     } catch (e) {
       const err = e as Error & { shortMessage?: string }
+      setWrongAccount(err instanceof WrongAccountError)
       if (!cancelled(err)) setError(err.shortMessage || err.message)
     }
+    setChoosing('')
     setBusy(false)
   }
 
@@ -77,7 +84,7 @@ export function MirrorConfirm({ portal, destination, result, onResult, onClose }
           <p className="lw-mirror-note">Each Portal can be mirrored to a chain once. This can&apos;t be undone.</p>
           {error && <p className="lw-error" role="alert">{error}</p>}
           <button className="lw-btn lw-btn-primary" disabled={busy || !wallet} onClick={mirror}>
-            {busy ? <span className="lw-dots">Check your wallet</span> : 'Mirror'}
+            {busy ? <span className="lw-dots">{choosing ? `Choose ${choosing} in MetaMask` : 'Check your wallet'}</span> : wrongAccount ? 'Choose account' : 'Mirror'}
           </button>
           <button className="lw-btn lw-btn-connect lw-mirror-center" disabled={busy} onClick={close}>Cancel</button>
         </div>
