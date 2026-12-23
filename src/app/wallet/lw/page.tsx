@@ -354,7 +354,7 @@ function LwWalletContent() {
 
   return (
     <div className="lw-account-page">
-      <div style={{ maxWidth: '60rem', margin: '0 auto', padding: '2rem 1rem' }}>
+      <div style={{ width: '100%', maxWidth: '60rem', margin: '0 auto', padding: '2rem 1rem' }}>
 
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2rem' }}>

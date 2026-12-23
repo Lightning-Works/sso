@@ -5,6 +5,7 @@ import { proofSecret, signedInUser } from '@/lib/wallets/claimRequest'
 import { trustedWallets } from '@/lib/wallets/trusted'
 import { PORTAL_MIRROR_OPEN } from './destinations'
 import { LATER, MirrorError } from './errors'
+import { finalPicks } from '../design/picks'
 import { records } from './records'
 import type { MirrorDeps, MirrorUser } from './service'
 import { settledOwner } from './settledOwner'
@@ -24,6 +25,7 @@ export async function mirrorRoute(run: (ctx: { user: MirrorUser; db: SupabaseCli
       records: records(db),
       vault: vaultFor,
       owner: settledOwner,
+      design: (userId, picks) => finalPicks(db, userId, picks),
       provenWallets: async (userId, chain) => (await trustedWallets(db, userId, chain)).map((w) => w.wallet_address),
     }
     return NextResponse.json(await run({ user, db, deps }))

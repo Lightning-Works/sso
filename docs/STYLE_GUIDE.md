@@ -12,10 +12,12 @@ shadow in a component: add a named value first. Older screens still have some wr
 | Pop-up panel | `src/components/Modal.tsx` |
 | Tabs | `.lw-tabs` and `.lw-tab` with `aria-selected` |
 | Pick one from a short list | `.lw-choice-list` and `.lw-choice` with `aria-checked` |
-| Text box | `.lw-input` |
+| Text box | `.lw-input` (one line), `textarea.lw-input.lw-clip-prompt` (several) |
 | Section and its title | `.lw-section`, `.lw-section-title` |
 | Working | `.lw-dots` |
 | Error, success | `.lw-error`, `.lw-success` |
+| Choose pictures from a grid, numbered in order | `.lw-pick-grid`, `.lw-pick-card` with `aria-pressed`, `.lw-pick-tray` (`src/components/portals/CharacterChooser.tsx`) |
+| A Portal with its characters | `src/components/portals/PortalView.tsx` |
 | NFT grid with menus and viewer | `src/components/NftGrid.tsx` |
 | Dropdown, tooltip | None yet. Build a shared one before the first use |
 

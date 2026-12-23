@@ -5,6 +5,7 @@
  */
 import { createHmac } from 'crypto'
 import { PORTAL_CONTRACT } from '../config'
+import type { FinalPick } from '../design/picks'
 
 const FRESH_MS = 10 * 60 * 1000
 
@@ -18,16 +19,20 @@ export interface MirrorClaim {
   destinationName: string
   network: string
   destWallet: string
+  /** What goes inside, for good. */
+  design: FinalPick[]
   at: number
 }
 
 export function mirrorMessage(c: MirrorClaim, secret: string): string {
   const code = createHmac('sha256', secret)
-    .update(JSON.stringify(['portal-mirror-v1', PORTAL_CONTRACT, c.userId, c.account, c.tokenId, c.owner, c.destination, c.network, c.destWallet, c.at]))
+    .update(JSON.stringify(['portal-mirror-v2', PORTAL_CONTRACT, c.userId, c.account, c.tokenId, c.owner, c.destination, c.network, c.destWallet, c.design.map((p) => [p.image, p.clip]), c.at]))
     .digest('hex')
     .slice(0, 32)
   return [
     `Mirror LightningWorks Portal #${c.tokenId} to ${c.destinationName}.`,
+    '',
+    `Inside: ${c.design.map((p, i) => `${i + 1}. ${p.name}${p.clip ? ' (animated)' : ''}`).join(', ')}`,
     '',
     `Each Portal can be mirrored to ${c.destinationName} once. This can't be undone.`,
     "Signing is free and can't move your coins or your Portal.",

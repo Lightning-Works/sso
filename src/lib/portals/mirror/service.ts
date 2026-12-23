@@ -7,6 +7,7 @@
  */
 import { isSigned, tidyAddress } from '@/lib/wallets/proof'
 import { PORTAL_SUPPLY } from '../config'
+import type { FinalPick } from '../design/picks'
 import type { PortalRow } from '../owners'
 import { isFresh, mirrorMessage, type MirrorClaim } from './claim'
 import { DESTINATIONS, destinationById, type Destination, type MirrorScreen, type MirrorView } from './destinations'
@@ -25,10 +26,12 @@ export interface MirrorDeps {
   owner: (tokenId: number) => Promise<string>
   /** The user's wallets on a chain that they have proven they control. */
   provenWallets: (userId: string, chain: string) => Promise<string[]>
+  /** The 5 choices, checked: real characters, and only this user's own finished animations. */
+  design: (userId: string, picks: unknown) => Promise<FinalPick[]>
   now?: () => number
 }
 
-export interface MirrorRequest { tokenId?: unknown; destination?: unknown; wallet?: unknown }
+export interface MirrorRequest { tokenId?: unknown; destination?: unknown; wallet?: unknown; picks?: unknown }
 
 async function checked(d: MirrorDeps, user: MirrorUser, req: MirrorRequest) {
   const destination = destinationById(req.destination)
@@ -38,7 +41,8 @@ async function checked(d: MirrorDeps, user: MirrorUser, req: MirrorRequest) {
   if (typeof tokenId !== 'number' || !Number.isInteger(tokenId) || tokenId < 1 || tokenId > PORTAL_SUPPLY) throw new MirrorError(400, "That Portal doesn't exist.")
   const wallets = await d.provenWallets(user.id, destination.walletChain)
   if (typeof req.wallet !== 'string' || !wallets.includes(req.wallet)) throw new MirrorError(400, `Link and verify that ${destination.name} wallet first.`)
-  return { destination, vault, tokenId, wallet: req.wallet }
+  const design = await d.design(user.id, req.picks)
+  return { destination, vault, tokenId, wallet: req.wallet, design }
 }
 
 function claimFor(user: MirrorUser, c: Awaited<ReturnType<typeof checked>>, owner: string, at: number): MirrorClaim {
@@ -51,6 +55,7 @@ function claimFor(user: MirrorUser, c: Awaited<ReturnType<typeof checked>>, owne
     destinationName: c.destination.name,
     network: c.vault.network,
     destWallet: c.wallet,
+    design: c.design,
     at,
   }
 }
@@ -87,6 +92,7 @@ export async function mirrorPortal(d: MirrorDeps, user: MirrorUser, req: MirrorR
     dest_wallet: c.wallet,
     message,
     signature,
+    design: c.design,
   })
   let record = opened
   if (!record) {

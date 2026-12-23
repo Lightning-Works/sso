@@ -3,7 +3,7 @@
 /** The Portal Mirror section. Every state shown here comes from the server; this never decides one itself. */
 import { useCallback, useEffect, useState } from 'react'
 import type { MirrorScreen, MirrorView, PortalCard } from '@/lib/portals/mirror/destinations'
-import { MirrorConfirm } from './MirrorConfirm'
+import { PortalDesigner } from './PortalDesigner'
 
 const LABEL: Record<MirrorView['state'], string> = { available: 'MIRROR', progress: 'IN PROGRESS', mirrored: 'ALREADY MIRRORED', unavailable: 'NOT READY' }
 const WATCH_MS = 4000
@@ -60,8 +60,18 @@ export function PortalMirror() {
 
   const chosen = choice && screen.portals.find((p) => p.tokenId === choice.tokenId)
   const destination = choice && screen.destinations.find((d) => d.id === choice.destination)
+  if (chosen && destination) {
+    return (
+      <PortalDesigner
+        portal={chosen}
+        destination={destination}
+        result={chosen.mirrors.find((m) => m.destination === destination.id)!}
+        onResult={(view) => replace({ ...chosen, mirrors: chosen.mirrors.map((m) => (m.destination === view.destination ? view : m)) })}
+        onClose={() => setChoice(null)}
+      />
+    )
+  }
   return (
-    <>
       <div className="lw-mirror-grid">
         {screen.portals.map((portal) => {
           const spent = portal.mirrors.every((m) => m.state === 'mirrored')
@@ -85,15 +95,5 @@ export function PortalMirror() {
           )
         })}
       </div>
-      {chosen && destination && (
-        <MirrorConfirm
-          portal={chosen}
-          destination={destination}
-          result={chosen.mirrors.find((m) => m.destination === destination.id)!}
-          onResult={(view) => replace({ ...chosen, mirrors: chosen.mirrors.map((m) => (m.destination === view.destination ? view : m)) })}
-          onClose={() => setChoice(null)}
-        />
-      )}
-    </>
   )
 }

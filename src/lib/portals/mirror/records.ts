@@ -1,6 +1,7 @@
 /** The portal_mirrors table (docs/portal-mirrors-migration.sql). Needs a service-role client. */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PORTAL_CHAIN, PORTAL_CONTRACT } from '../config'
+import type { FinalPick } from '../design/picks'
 
 export interface MirrorRecord {
   id: string
@@ -12,6 +13,8 @@ export interface MirrorRecord {
   dest_wallet: string
   message: string
   signature: string
+  /** Null for the first test mirrors, made before owners could choose. */
+  design: FinalPick[] | null
   status: 'releasing' | 'released'
   created_at: string
 }

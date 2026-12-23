@@ -1,6 +1,6 @@
 /**
  * GET [?tokenId=N] -> the signed-in user's Portals and where each can still be mirrored.
- * POST { tokenId, destination, wallet, at, signature } -> mirrors one.
+ * POST { tokenId, destination, wallet, picks, at, signature } -> mirrors one.
  */
 import { portalsOwnedBy } from '@/lib/portals/owners'
 import { mirrorRoute } from '@/lib/portals/mirror/request'

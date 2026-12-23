@@ -1,5 +1,6 @@
 /** The GoBanq vaults that hold the mirrors, one per destination chain. Server only. */
 import { GoBanqApiError, GoBanqAssetsClient } from '@/lib/gobanq/assetsClient'
+import { nftUrl } from '../design/nft'
 import type { DestinationId } from './destinations'
 
 export interface VaultItem {
@@ -36,7 +37,7 @@ function solanaVault(): Vault | null {
       try {
         // GoBanq replays its first answer for a repeated key, so each call gets its own. The claim
         // itself is what makes repeating safe.
-        const { item } = await api.post<{ item: VaultItem }>(`${set}/${tokenId}/release`, { to, claimRef }, { idempotencyKey: `portal-${claimRef}-${Date.now()}` })
+        const { item } = await api.post<{ item: VaultItem }>(`${set}/${tokenId}/release`, { to, claimRef, uri: nftUrl('solana', network, tokenId) }, { idempotencyKey: `portal-${claimRef}-${Date.now()}` })
         return { ok: true, item }
       } catch (e) {
         if (!(e instanceof GoBanqApiError)) throw e
