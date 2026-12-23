@@ -4,7 +4,7 @@ import { ownerFrom, superadmin } from '@/lib/apps/adminKeysServer'
 
 export const maxDuration = 300
 
-const INGEST_URL = 'https://kabdqrzcewkzbjmeqmxx.supabase.co/functions/v1/public-ingest-knowledge'
+const INGEST_URL = 'https://matteqdhinpiwfnvxaef.supabase.co/functions/v1/public-ingest-knowledge'
 
 export async function POST(request: Request) {
   const ctx = await superadmin(request)

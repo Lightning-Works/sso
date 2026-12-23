@@ -2,9 +2,7 @@
  * AWW assistant characters — chat via the Kinet.ink public-chat API.
  *
  * IMPORTANT: this Skylie lives on the Kinet.ink deployment at
- * matteqdhinpiwfnvxaef (the api the user provided). The SSO wallet's existing
- * chat EMBED (kinetink.lovable.app) is a DIFFERENT deployment and rejects this
- * key ("Unauthorized"), so we render the chat natively from this API instead —
+ * matteqdhinpiwfnvxaef, and the chat is rendered natively from this API —
  * it returns the character name, avatar (+circle crop pan/zoom) and bubble colours.
  *
  * The CHAT key is client-safe (designed to be exposed). The ADMIN key is secret

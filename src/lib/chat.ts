@@ -1,13 +1,11 @@
 /**
- * Base URL of the Kinet.ink chat embed (a Lovable-hosted app).
- *
- * Kinet.ink renamed this host (fairytime.lovable.app -> kinetink.lovable.app),
- * which silently broke the chat for every app because the old URL was
- * hardcoded in several pages. It's centralised here and overridable via env
- * so the next rename is a config change, not a code deploy.
+ * Base URL of the Kinet.ink chat window. It must be the same Kinet.ink that
+ * api/admin/admin-keys/train teaches, or the chat never sees what was taught.
+ * (Until 2026-Dec-22 this was the retired kinetink.lovable.app copy, with its own database.)
+ * Overridable via env.
  */
 export const CHAT_EMBED_BASE =
-  process.env.NEXT_PUBLIC_KINET_EMBED_BASE || 'https://kinetink.lovable.app'
+  process.env.NEXT_PUBLIC_KINET_EMBED_BASE || 'https://kinet.ink'
 
 /**
  * Exact origin of the chat embed, derived from CHAT_EMBED_BASE so it follows
