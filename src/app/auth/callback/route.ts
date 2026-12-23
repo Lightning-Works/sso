@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
+import { cookies } from 'next/headers'
+import { REF_COOKIE, attach } from '@/lib/ambassador/attach'
 import { logAuth } from '@/lib/audit/logger'
 import { isRedirectAllowed } from '@/lib/auth/redirectOrigins'
 
@@ -40,6 +42,11 @@ export async function GET(request: Request) {
           metadata: { provider },
         })
       }
+
+      // Ambassador program: an account made on an ambassador's link becomes their client here, because a sign-in for
+      // another app goes straight back to that app and never makes another request this site's middleware would see.
+      const ref = (await cookies()).get(REF_COOKIE)?.value
+      if (user && ref) await attach(user.id, ref, appParam).catch(() => false)
 
       await logAuth(supabase, 'auth.login.oauth', {
         user_id: user?.id,
