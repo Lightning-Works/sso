@@ -1,13 +1,12 @@
 'use client'
 
-import { useAccount, useDisconnect } from 'wagmi'
-import { connect as evmConnect, getAccount, signMessage as evmSign } from 'wagmi/actions'
+import { useAccount } from 'wagmi'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { useState, useCallback, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { connectWaxWallet } from './wax'
 import { validateDiviAddress } from './divi'
-import { evmConfig } from './evm'
+import { connectMetaMask, evmConfig, signAsEvm } from './evm'
 import { getChallenge, linkWallet, sendProof, toBase64, type Challenge } from './linkWallet'
 import { GOBANQ_ORIGIN, linkGobanqWallet } from './gobanq'
 import { shortenAddress } from './types'
@@ -59,8 +58,9 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
   }
 
   // EVM state
-  const { addresses: evmAddresses, isConnected: evmConnected } = useAccount()
-  const { disconnect: evmDisconnect } = useDisconnect()
+  const { addresses: evmAddresses, connector: evmConnector } = useAccount()
+  // The site may be connected to another EVM wallet, such as Phantom; its addresses aren't MetaMask's.
+  const metaMaskConnected = !!evmConnector && evmConnector.uid === evmConfig.connectors[0].uid
 
   // Solana state
   const { publicKey, disconnect: solDisconnect, wallets, select } = useWallet()
@@ -126,15 +126,10 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
 
   // === EVM (MetaMask) ===
   // Links every account MetaMask shares, or just the one given.
-  const linkEvm = async (only?: string) => {
-    if (getAccount(evmConfig).status !== 'connected') await evmConnect(evmConfig, { connector: evmConfig.connectors[0] })
-    const accounts = getAccount(evmConfig).addresses ?? []
-    if (only && !accounts.some(a => a.toLowerCase() === only.toLowerCase())) {
-      throw new Error(`Connect ${shortenAddress(only)} in MetaMask, then try again.`)
-    }
+  const linkEvm = async ({ only, pick }: { only?: string, pick?: boolean } = {}) => {
+    const accounts = only ? [only] : (await connectMetaMask(pick)).filter(a => !isWalletProven(a))
     for (const address of accounts) {
-      if (only ? address.toLowerCase() !== only.toLowerCase() : isWalletProven(address)) continue
-      await linkWallet('evm', 'metamask', address, message => evmSign(evmConfig, { account: address, message }))
+      await linkWallet('evm', 'metamask', address, message => signAsEvm(address, message))
       await linked('metamask', 'evm', address)
     }
   }
@@ -176,7 +171,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
   // Wallets linked before ownership was checked
   const handleVerify = (wallet: ConnectedWallet) => {
     playClick()
-    if (wallet.chain === 'evm') run(wallet.address, () => linkEvm(wallet.address))
+    if (wallet.chain === 'evm') run(wallet.address, () => linkEvm({ only: wallet.address }))
     else if (wallet.chain === 'solana' && wallet.provider === 'gobanq') handleGobanq()
     else if (wallet.chain === 'solana') run(wallet.address, () => linkSolana(wallet.provider, wallet.address))
     else if (wallet.chain === 'divi') {
@@ -310,8 +305,6 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
     playClick()
     if (chain === 'solana') {
       try { await solDisconnect() } catch { /* ignore */ }
-    } else if (chain === 'evm') {
-      try { evmDisconnect() } catch { /* ignore */ }
     }
     setAddingAddr(provider)
   }
@@ -319,12 +312,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
   const handleConfirmAddAddr = (provider: string, chain: string) => {
     setAddingAddr(null)
     if (chain === 'solana') return handleSolanaConnect(provider)
-    if (chain === 'evm') return run(provider, async () => {
-      // Lets the user pick which MetaMask accounts to share
-      const ethereum = (window as unknown as { ethereum?: { request: (args: { method: string, params?: unknown[] }) => Promise<unknown> } }).ethereum
-      await ethereum?.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
-      await linkEvm()
-    })
+    if (chain === 'evm') return run(provider, () => linkEvm({ pick: true }))
   }
 
   const BalancePanel = ({ address, chain }: { address: string, chain: string }) => {
@@ -605,7 +593,7 @@ export function WalletConnectPanel({ userId, savedWallets, onWalletSaved }: Wall
         provider="metamask" chain="evm"
         isSaved={evmSaved}
         onConnect={handleMetaMask}
-        addresses={evmConnected && evmAddresses ? [...evmAddresses] : metamaskSavedWallets.map(w => w.address)}
+        addresses={metaMaskConnected && evmAddresses ? [...evmAddresses] : metamaskSavedWallets.map(w => w.address)}
         canAddMore={true}
       />
 
