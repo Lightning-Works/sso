@@ -16,7 +16,8 @@ const MAX_UNPAID = 10
 const MAX_TRIES = 3
 /** Started, but no job number was written: whoever started it must have stopped. */
 const LOST_START_MS = 2 * 60 * 1000
-const LOST_JOB_MS = 25 * 60 * 1000
+/** The worker reports its own failures, so this only covers a job it forgot. Long, because jobs queue when it's busy. */
+const LOST_JOB_MS = 3 * 60 * 60 * 1000
 const WATCH_UNPAID_MS = 14 * 24 * 60 * 60 * 1000
 
 interface ClipRow {
