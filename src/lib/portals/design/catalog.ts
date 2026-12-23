@@ -13,7 +13,18 @@ export interface Character {
   villain: boolean
 }
 
-export const CHARACTERS = list as Character[]
+/** Everyone's first picture, then everyone's second, and so on, so the grid starts with the whole cast. */
+function castFirst(all: Character[]): Character[] {
+  const seen = new Map<string, number>()
+  const turn = all.map((c) => {
+    const n = seen.get(c.name) ?? 0
+    seen.set(c.name, n + 1)
+    return n
+  })
+  return all.map((c, i) => ({ c, turn: turn[i] })).sort((a, b) => a.turn - b.turn).map(({ c }) => c)
+}
+
+export const CHARACTERS = castFirst(list as Character[])
 const BY_ID = new Map(CHARACTERS.map((c) => [c.id, c]))
 export const characterById = (id: string): Character | undefined => BY_ID.get(id)
 
