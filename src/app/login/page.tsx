@@ -1,5 +1,6 @@
 'use client'
 
+import { APP_WITH_COMPANY, type PublicApp } from '@/lib/apps/publicColumns'
 import { createClient } from '@/lib/supabase/client'
 import { CHAT_EMBED_BASE, CHAT_EMBED_ORIGIN, isChatEmbedOrigin } from '@/lib/chat'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -131,7 +132,7 @@ function LoginContent() {
     if (appSlug) {
       supabase
         .from('apps')
-        .select('*, companies(name, slug, logo_url, theme)')
+        .select<string, PublicApp>(APP_WITH_COMPANY)
         .eq('slug', appSlug)
         .single()
         .then(({ data }) => {
@@ -181,7 +182,7 @@ function LoginContent() {
       // No app or company param — load default SSO app if it exists
       supabase
         .from('apps')
-        .select('*, companies(name, slug, logo_url, theme)')
+        .select<string, PublicApp>(APP_WITH_COMPANY)
         .eq('slug', 'sso')
         .single()
         .then(({ data }) => {

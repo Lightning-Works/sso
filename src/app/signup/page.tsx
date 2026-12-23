@@ -1,5 +1,6 @@
 'use client'
 
+import { APP_WITH_COMPANY, type PublicApp } from '@/lib/apps/publicColumns'
 import { createClient } from '@/lib/supabase/client'
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -30,7 +31,7 @@ function SignupContent() {
   const [ready, setReady] = useState(!appSlug)
   useEffect(() => {
     if (!appSlug) return
-    supabase.from('apps').select('*, companies(logo_url, theme)').eq('slug', appSlug).single().then(({ data }) => {
+    supabase.from('apps').select<string, PublicApp>(APP_WITH_COMPANY).eq('slug', appSlug).single().then(({ data }) => {
       if (data) {
         if (data.companies?.logo_url) setLogo(`${STORAGE_BASE}/company-logos/${data.companies.logo_url}`)
         const merged = mergeThemes(data.companies?.theme as LoginTheme | null, data.theme as LoginTheme | null, null)

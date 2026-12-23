@@ -3,6 +3,8 @@
 import { createClient } from '@/lib/supabase/client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { APP_WITH_COMPANY, CHARACTER_WITH_OWNERS, type PublicApp } from '@/lib/apps/publicColumns'
+import { keyStatus, SAVED_KEY, saveAdminKey, trainCharacter } from '@/lib/apps/adminKeys'
 import { logAdmin } from '@/lib/audit'
 import { CharacterPanel, type CharacterData } from '@/lib/components/CharacterPanel'
 import { LwNftContractsPanel } from '@/lib/components/LwNftContractsPanel'
@@ -32,11 +34,12 @@ interface App {
   app_side_img: string | null
   character_info: string | null
   chat_api_key: string | null
-  admin_api_key: string | null
+  /** Only whether one is set. The keys stay on the server. */
+  has_admin_key?: boolean
   theme: LoginTheme | null
   redirect_origins: string[] | null
   divigo_enabled?: boolean | null
-  api_secret_hash?: string | null
+  has_api_secret?: boolean
   companies?: Company | null
 }
 
@@ -89,12 +92,15 @@ export default function AdminPage() {
 
   const loadData = async () => {
     const { data: companiesData } = await supabase.from('companies').select('*').order('id')
-    const { data: appsData } = await supabase.from('apps').select('*, companies(name, slug)').order('id')
-    const { data: charsData } = await supabase.from('characters').select('*, companies(name), apps(name)').order('id')
+    const { data: appsData } = await supabase.from('apps').select<string, PublicApp>(APP_WITH_COMPANY).order('id')
+    const { data: charsData } = await supabase.from('characters').select<string, Record<string, unknown>>(CHARACTER_WITH_OWNERS).order('id')
+    const keys = await keyStatus().catch(() => null)
+    if (!keys) setMessage("Couldn't load which API keys are set. Reload before changing any keys.")
     if (companiesData) setCompanies(companiesData)
-    if (appsData) setApps(appsData)
+    if (appsData) setApps(appsData.map((a) => ({ ...a, has_admin_key: keys?.apps.includes(a.id), has_api_secret: keys?.secrets.includes(a.id) })) as unknown as App[])
     if (charsData) setCharacters(charsData.map((c: Record<string, unknown>) => ({
       ...c,
+      has_admin_key: keys?.characters.includes(c.id as number),
       company_name: (c.companies as Record<string, unknown>)?.name as string || '',
       app_name: (c.apps as Record<string, unknown>)?.name as string || '',
     })) as (CharacterData & { company_name?: string; app_name?: string })[])
@@ -517,10 +523,10 @@ export default function AdminPage() {
               <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <button type="button" onClick={rotateSecret} disabled={secretBusy || !divigoEnabled}
                   className="lw-btn lw-btn-secondary" style={{ width: 'auto', padding: '0.35rem 0.85rem', fontSize: '0.8rem' }}>
-                  {secretBusy ? 'Generating…' : app?.api_secret_hash ? 'Rotate API secret' : 'Generate API secret'}
+                  {secretBusy ? 'Generating…' : app?.has_api_secret ? 'Rotate API secret' : 'Generate API secret'}
                 </button>
                 <span style={{ color: 'var(--lw-text-muted)', fontSize: '0.72rem' }}>
-                  {app?.api_secret_hash ? 'A secret is set. Rotating invalidates the old one immediately.' : 'No secret yet. Generate one to enable app calls.'}
+                  {app?.has_api_secret ? 'A secret is set. Rotating invalidates the old one immediately.' : 'No secret yet. Generate one to enable app calls.'}
                 </span>
               </div>
             )}
@@ -577,7 +583,7 @@ export default function AdminPage() {
   const AppCharacterPanel = ({ app }: { app: App }) => {
     const [characterInfo, setCharacterInfo] = useState(app.character_info || '')
     const [chatKey, setChatKey] = useState(app.chat_api_key || '')
-    const [adminKey, setAdminKey] = useState(app.admin_api_key || '')
+    const [adminKey, setAdminKey] = useState(app.has_admin_key ? SAVED_KEY : '')
     const [saving, setSaving] = useState(false)
     const [saved, setSaved] = useState(false)
     const [training, setTraining] = useState(false)
@@ -600,10 +606,10 @@ export default function AdminPage() {
         app_side_img: sideImg,
         character_info: characterInfo,
         chat_api_key: chatKey || null,
-        admin_api_key: adminKey || null,
       }).eq('id', app.id)
+      const keyError = error ? null : await saveAdminKey({ kind: 'app', id: app.id }, adminKey, app.has_admin_key).then(() => null, (e: Error) => e)
 
-      if (error) { setMessage('Error: ' + error.message) }
+      if (error || keyError) { setMessage('Error: ' + (error || keyError)!.message) }
       else {
         await logAdmin(supabase, 'admin.character.save', {
           user_id: adminUser?.id,
@@ -612,6 +618,7 @@ export default function AdminPage() {
           description: `Saved character info for ${app.name}`,
           metadata: { app_slug: app.slug, chars: characterInfo.length },
         })
+        setAdminKey(adminKey ? SAVED_KEY : '')
         setSaved(true)
       }
 
@@ -627,42 +634,28 @@ export default function AdminPage() {
       setTraining(true)
       setTrainResult('')
 
-      if (!adminKey) {
+      if (!adminKey.trim()) {
         setTrainResult('No Admin API key configured. Add one below.')
         setTraining(false)
         return
       }
 
       try {
-        console.log('Training request:', { apiKey: adminKey.slice(0, 8) + '...', textLength: characterInfo.length, label: `${app.slug}-game-info` })
-        const res = await fetch('https://kabdqrzcewkzbjmeqmxx.supabase.co/functions/v1/public-ingest-knowledge', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            api_key: adminKey,
-            text: characterInfo,
-            source_label: `${app.slug}-game-info`,
-          }),
+        // A key typed but not saved yet has to be stored first: the server only trains with the saved one.
+        await saveAdminKey({ kind: 'app', id: app.id }, adminKey)
+        setAdminKey(SAVED_KEY)
+        const data = await trainCharacter({ kind: 'app', id: app.id }, characterInfo)
+        await logAdmin(supabase, 'admin.character.train', {
+          user_id: adminUser?.id,
+          email: adminUser?.email,
+          username: adminUser?.username,
+          description: `Sent character training for ${app.name}`,
+          metadata: { app_slug: app.slug, chars: characterInfo.length, result: data.chunksProcessed ? `${data.chunksProcessed} chunks` : 'success' },
         })
-        console.log('Training response status:', res.status)
-
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-          setTrainResult(`Training failed: ${err.error || res.statusText}`)
-        } else {
-          const data = await res.json()
-          await logAdmin(supabase, 'admin.character.train', {
-            user_id: adminUser?.id,
-            email: adminUser?.email,
-            username: adminUser?.username,
-            description: `Sent character training for ${app.name}`,
-            metadata: { app_slug: app.slug, chars: characterInfo.length, result: data.chunksProcessed ? `${data.chunksProcessed} chunks` : 'success' },
-          })
-          setTrained(true)
-          setTrainResult(data.chunksProcessed ? `${data.chunksProcessed} chunks processed` : '')
-        }
-      } catch {
-        setTrainResult('Connection failed — check network or API key.')
+        setTrained(true)
+        setTrainResult(data.chunksProcessed ? `${data.chunksProcessed} chunks processed` : '')
+      } catch (e) {
+        setTrainResult(`Training failed: ${(e as Error).message}`)
       }
 
       setTraining(false)
@@ -720,7 +713,7 @@ export default function AdminPage() {
           </div>
           <div style={{ flex: 1 }}>
             <label style={{ color: 'var(--lw-text-primary)', fontWeight: 'bold', fontSize: '1rem', display: 'block', marginBottom: '0.25rem' }}>Admin API Key</label>
-            <input className="lw-input" style={{backgroundColor:'rgb(26,17,46)',color:'#bab1a8'}} value={adminKey} onChange={e => { setAdminKey(e.target.value); markDirty() }} placeholder="Admin key (private, for training)" />
+            <input className="lw-input" style={{backgroundColor:'rgb(26,17,46)',color:'#bab1a8'}} value={adminKey} onFocus={e => e.target.select()} onChange={e => { setAdminKey(e.target.value); markDirty() }} placeholder="Admin key (private, for training)" />
             <p style={{ color: 'var(--lw-text-muted)', fontSize: '0.7rem', margin: '0.25rem 0 0 0' }}>Server-side only — used for RAG training</p>
           </div>
         </div>
@@ -1074,7 +1067,7 @@ export default function AdminPage() {
                             {char.company_name && ` · company: ${char.company_name}`}
                             {char.app_name && ` · app: ${char.app_name}`}
                             {char.chat_api_key ? ' · chat ✓' : ''}
-                            {char.admin_api_key ? ' · admin ✓' : ''}
+                            {char.has_admin_key ? ' · admin ✓' : ''}
                           </p>
                         </div>
                       </div>

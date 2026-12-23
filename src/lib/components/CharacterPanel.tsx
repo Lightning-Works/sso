@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { logAdmin } from '@/lib/audit'
+import { SAVED_KEY, saveAdminKey, trainCharacter } from '@/lib/apps/adminKeys'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 const STORAGE_BASE = 'https://wemmrhypldubdplaohli.supabase.co/storage/v1/object/public'
@@ -15,7 +16,8 @@ export interface CharacterData {
   side_img: string | null
   character_info: string | null
   chat_api_key: string | null
-  admin_api_key: string | null
+  /** Only whether one is set. The key stays on the server. */
+  has_admin_key?: boolean
 }
 
 interface CharacterPanelProps {
@@ -60,7 +62,7 @@ function ImageField({ label, currentFile, bucketUrl, height, fileRef, onFileSele
 export function CharacterPanel({ character, supabase, adminUser, onSaved, setMessage: setParentMessage, uploadFile }: CharacterPanelProps) {
   const [characterInfo, setCharacterInfo] = useState(character.character_info || '')
   const [chatKey, setChatKey] = useState(character.chat_api_key || '')
-  const [adminKey, setAdminKey] = useState(character.admin_api_key || '')
+  const [adminKey, setAdminKey] = useState(character.has_admin_key ? SAVED_KEY : '')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [training, setTraining] = useState(false)
@@ -84,12 +86,13 @@ export function CharacterPanel({ character, supabase, adminUser, onSaved, setMes
       side_img: sideImg,
       character_info: characterInfo,
       chat_api_key: chatKey || null,
-      admin_api_key: adminKey || null,
       updated_at: new Date().toISOString(),
     }).eq('id', character.id)
 
-    if (error) {
-      const errMsg = 'Error: ' + error.message
+    const keyError = error ? null : await saveAdminKey({ kind: 'character', id: character.id }, adminKey, character.has_admin_key).then(() => null, (e: Error) => e)
+    const failed = error || keyError
+    if (failed) {
+      const errMsg = 'Error: ' + failed.message
       setMessage(errMsg)
       setParentMessage?.(errMsg)
     } else {
@@ -100,6 +103,7 @@ export function CharacterPanel({ character, supabase, adminUser, onSaved, setMes
         description: `Saved character "${character.name}"`,
         metadata: { slug: character.slug, chars: characterInfo.length },
       })
+      setAdminKey(adminKey ? SAVED_KEY : '')
       setSaved(true)
       onSaved?.()
     }
@@ -115,40 +119,28 @@ export function CharacterPanel({ character, supabase, adminUser, onSaved, setMes
     setTraining(true)
     setTrainResult('')
 
-    if (!adminKey) {
+    if (!adminKey.trim()) {
       setTrainResult('No Admin API key configured. Add one below.')
       setTraining(false)
       return
     }
 
     try {
-      const res = await fetch('https://kabdqrzcewkzbjmeqmxx.supabase.co/functions/v1/public-ingest-knowledge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: adminKey,
-          text: characterInfo,
-          source_label: `${character.slug}-game-info`,
-        }),
+      // A key typed but not saved yet has to be stored first: the server only trains with the saved one.
+      await saveAdminKey({ kind: 'character', id: character.id }, adminKey)
+      setAdminKey(SAVED_KEY)
+      const data = await trainCharacter({ kind: 'character', id: character.id }, characterInfo)
+      await logAdmin(supabase, 'admin.character.train', {
+        user_id: adminUser?.id,
+        email: adminUser?.email,
+        username: adminUser?.username,
+        description: `Sent character training for "${character.name}"`,
+        metadata: { slug: character.slug, chars: characterInfo.length, result: data.chunksProcessed ? `${data.chunksProcessed} chunks` : 'success' },
       })
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-        setTrainResult(`Training failed: ${err.error || res.statusText}`)
-      } else {
-        const data = await res.json()
-        await logAdmin(supabase, 'admin.character.train', {
-          user_id: adminUser?.id,
-          email: adminUser?.email,
-          username: adminUser?.username,
-          description: `Sent character training for "${character.name}"`,
-          metadata: { slug: character.slug, chars: characterInfo.length, result: data.chunksProcessed ? `${data.chunksProcessed} chunks` : 'success' },
-        })
-        setTrained(true)
-        setTrainResult(data.chunksProcessed ? `${data.chunksProcessed} chunks processed` : '')
-      }
-    } catch {
-      setTrainResult('Connection failed — check network or API key.')
+      setTrained(true)
+      setTrainResult(data.chunksProcessed ? `${data.chunksProcessed} chunks processed` : '')
+    } catch (e) {
+      setTrainResult(`Training failed: ${(e as Error).message}`)
     }
 
     setTraining(false)
@@ -213,7 +205,7 @@ export function CharacterPanel({ character, supabase, adminUser, onSaved, setMes
         </div>
         <div style={{ flex: 1 }}>
           <label style={{ color: 'var(--lw-text-primary)', fontWeight: 'bold', fontSize: '1rem', display: 'block', marginBottom: '0.25rem' }}>Admin API Key</label>
-          <input className="lw-input" style={{backgroundColor:'rgb(26,17,46)',color:'#bab1a8'}} value={adminKey} onChange={e => { setAdminKey(e.target.value); markDirty() }} placeholder="Admin key (private, for training)" />
+          <input className="lw-input" style={{backgroundColor:'rgb(26,17,46)',color:'#bab1a8'}} value={adminKey} onFocus={e => e.target.select()} onChange={e => { setAdminKey(e.target.value); markDirty() }} placeholder="Admin key (private, for training)" />
           <p style={{ color: 'var(--lw-text-muted)', fontSize: '0.7rem', margin: '0.25rem 0 0 0' }}>Server-side only — used for RAG training</p>
         </div>
       </div>
