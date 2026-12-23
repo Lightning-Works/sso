@@ -3,6 +3,8 @@
  * Uses sign-and-verify flow via Divi RPC (verifymessage)
  */
 
+import { sha256 } from '@noble/hashes/sha2'
+import { createBase58check } from '@scure/base'
 import type { ConnectedWallet } from './types'
 import { shortenAddress } from './types'
 
@@ -13,10 +15,15 @@ export const DIVI_RPC =
   process.env.NEXT_PUBLIC_DIVI_RPC || 'https://services.divi.domains/api/rpc/'
 
 /**
- * Validate a Divi address (base58, starts with D, typical length 34)
+ * Validate a Divi address. Its built-in check catches typing mistakes. 30 is Divi's address type (Divi Core chainparams.cpp).
  */
 export function validateDiviAddress(address: string): boolean {
-  return /^D[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(address)
+  try {
+    const bytes = createBase58check(sha256).decode(address)
+    return bytes.length === 21 && bytes[0] === 30
+  } catch {
+    return false
+  }
 }
 
 /**
