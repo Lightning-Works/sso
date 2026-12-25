@@ -1,6 +1,7 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import sharp from 'sharp'
+import { thumbPath } from '@/lib/wallets/thumbPath'
 import { createClient } from '@/lib/supabase/server'
 
 // Public-data image cache — no per-user data, so the service role (bypasses
@@ -38,22 +39,10 @@ const BOOM_FWD_FRAMES = 90     // max frames kept for the forward pass (keeps AL
 const BOOM_SLOW = 2           // 2 = half speed
 const BOOM_MAX_DECODE = 130_000_000 // frames × w × h ceiling; above this, fall back to a static frame
 
-// Bump when the thumbnail encoding changes so existing cached thumbs are
-// regenerated under a new key. a5 = adaptive frame cap + limited concurrency, so
-// batches of big animations don't collectively run the disk out of space (which
-// silently dropped many cards to a static frame).
-const THUMB_VERSION = 'a5'
-
 interface ThumbRequest {
   id: string
   imageUrl: string | null
   chain: string
-}
-
-function thumbPath(chain: string, id: string, mode: string): string {
-  const safe = id.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 200)
-  const suffix = mode === 'boomerang' ? 'b' : ''
-  return `${chain.toLowerCase().replace(/[^a-z0-9]/g, '')}/${safe}.${THUMB_VERSION}${suffix}.webp`
 }
 
 // Public IPFS gateways, in preference order. The wallet hands us dweb.link URLs,

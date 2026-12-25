@@ -11,15 +11,21 @@ export const GOBANQ_ORIGIN = (process.env.NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN || '').
 
 interface Ready { hasWallet: boolean }
 
-/** Call straight from a click, or the browser will block the window. */
-export async function linkGobanqWallet(): Promise<void> {
+interface Session {
+  ready: Promise<Ready>
+  ask: <T>(type: string, payload?: object) => Promise<T>
+  close: () => void
+}
+
+/** Opens the wallet window. Call straight from a click, or the browser will block the window. */
+function openGobanq(): Session {
   const win = window.open(`${GOBANQ_ORIGIN}/?app=lightningworks`, 'gobanq-wallet', 'popup,width=440,height=760')
   if (!win) throw new Error('Your browser blocked the wallet window. Allow pop-ups and try again.')
 
   const waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   let onReady: (r: Ready) => void = () => {}
   let onGone: (e: Error) => void = () => {}
-  const ready = new Promise<Ready>((resolve) => (onReady = resolve))
+  const readyP = new Promise<Ready>((resolve) => (onReady = resolve))
   const gone = new Promise<never>((_, reject) => (onGone = reject))
   gone.catch(() => {})
 
@@ -41,23 +47,55 @@ export async function linkGobanqWallet(): Promise<void> {
   window.addEventListener('message', listen)
   const watch = setInterval(() => win.closed && onGone(new Error('cancelled')), 500)
 
-  const ask = <T>(type: string, payload?: object): Promise<T> => {
-    const id = crypto.randomUUID()
-    const reply = new Promise<unknown>((resolve, reject) => waiting.set(id, { resolve, reject }))
-    win.postMessage({ gbk: 1, type, id, payload }, GOBANQ_ORIGIN)
-    return Promise.race([reply, gone]) as Promise<T>
+  return {
+    ready: Promise.race([readyP, gone]),
+    ask: <T>(type: string, payload?: object): Promise<T> => {
+      const id = crypto.randomUUID()
+      const reply = new Promise<unknown>((resolve, reject) => waiting.set(id, { resolve, reject }))
+      win.postMessage({ gbk: 1, type, id, payload }, GOBANQ_ORIGIN)
+      return Promise.race([reply, gone]) as Promise<T>
+    },
+    close: () => {
+      clearInterval(watch)
+      window.removeEventListener('message', listen)
+      if (!win.closed) win.close()
+    },
   }
+}
 
+/** Call straight from a click. Creates the wallet if there is none, then proves it to this account. */
+export async function linkGobanqWallet(): Promise<void> {
+  const s = openGobanq()
   try {
-    const { hasWallet } = await Promise.race([ready, gone])
-    const { addresses } = await ask<{ addresses: { solana: string } }>(hasWallet ? 'gbk-addresses' : 'gbk-create', hasWallet ? { chain: 'solana' } : undefined)
+    const { hasWallet } = await s.ready
+    const { addresses } = await s.ask<{ addresses: { solana: string } }>(hasWallet ? 'gbk-addresses' : 'gbk-create', hasWallet ? { chain: 'solana' } : undefined)
     const challenge = await getChallenge('solana', addresses.solana)
-    const { signature } = await ask<{ signature: string }>('gbk-sign-message', { chain: 'solana', message: challenge.message })
+    const { signature } = await s.ask<{ signature: string }>('gbk-sign-message', { chain: 'solana', message: challenge.message })
     await sendProof('solana', 'gobanq', addresses.solana, challenge, base58ToBase64(signature))
-    win.close()
   } finally {
-    clearInterval(watch)
-    window.removeEventListener('message', listen)
+    s.close()
+  }
+}
+
+/** The coins GoBanq Keys can send, by mint (null = SOL). Matches the wallet's own compiled-in list. */
+export const GOBANQ_ASSETS: Record<string, string> = {
+  sol: 'sol',
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'usdc',
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'usdt',
+  '3vgopg7xm3EWkXfxmWPUpcf7g939hecfqg18sLuXDzVt': 'harold',
+}
+
+/** Call straight from a click. The wallet builds, shows and signs the transfer itself. */
+export async function sendFromGobanq(p: { mint: string | null; to: string; amount: string }): Promise<string> {
+  const asset = GOBANQ_ASSETS[p.mint ?? 'sol']
+  if (!asset) throw new Error("Your GoBanq wallet can't send this coin yet.")
+  const s = openGobanq()
+  try {
+    await s.ready
+    const { txid } = await s.ask<{ txid: string }>('gbk-send', { chain: 'solana', asset, to: p.to, amount: p.amount })
+    return txid
+  } finally {
+    s.close()
   }
 }
 
