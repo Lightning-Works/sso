@@ -25,7 +25,9 @@ export function httpsOnly(url: unknown): string | null {
 }
 
 /** Scam airdrops put a link or a "claim your reward" lure in the name. Real coins and NFTs don't. */
-const SPAM = /(https?:|www\.|\.(com|io|xyz|net|org|app|gift|site|fun|top|online|live|club|pro|vip)\b|claim|airdrop|reward|voucher|visit|bonus|\bfree\b|\$\d)/i
+const SPAM = /(https?:|www\.|\.(com|io|xyz|net|org|app|gift|site|fun|top|online|live|club|pro|vip)\b|claim|airdrop|reward|voucher|visit|bonus|redeem|whitelist|fo[ru]? your?\b|\bfree\b|\$\d)/i
+/** Extra lures that are only trusted inside a verified collection: "$GIFT", "BOME Drop", "JupPass", marketplace names. */
+const LOOSE_NFT_SPAM = /(^\s*\$|\bdrop\b|pass\b|magic ?eden|\bjup|jupiter)/i
 export const looksLikeSpam = (...texts: unknown[]) => texts.some((t) => typeof t === 'string' && SPAM.test(t))
 
 const clean = (s: unknown, max = 80): string =>
@@ -101,6 +103,7 @@ export async function solanaHoldings(address: string): Promise<SolanaHoldings> {
       const collection = item.grouping?.find((g) => g.group_key === 'collection')?.group_value ?? null
       // Compressed NFTs outside any verified collection are almost always mass-dropped spam.
       if (item.compression?.compressed && !collection) continue
+      if (!collection && LOOSE_NFT_SPAM.test(item.content?.metadata?.name ?? '')) continue
       nfts.push({
         mint: item.id,
         name: clean(item.content?.metadata?.name) || `NFT ${item.id.slice(0, 8)}`,
