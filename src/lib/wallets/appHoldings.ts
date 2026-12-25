@@ -39,20 +39,38 @@ async function cachedPictures(db: SupabaseClient): Promise<Set<string>> {
   return names
 }
 
-async function makePictures(nfts: { id: string; imageUrl: string; chain: string }[]): Promise<Record<string, string>> {
+/** null = the cache call itself failed or timed out, so nothing can be said about these pictures. */
+async function makePictures(nfts: { id: string; imageUrl: string; chain: string }[]): Promise<Record<string, string> | null> {
   const res = await fetch(`${SITE}/api/nft-thumbs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ nfts }),
     signal: AbortSignal.timeout(58_000),
   }).catch(() => null)
-  if (!res?.ok) return {}
-  return ((await res.json().catch(() => ({}))) as { thumbs?: Record<string, string> }).thumbs ?? {}
+  if (!res?.ok) return null
+  return ((await res.json().catch(() => ({}))) as { thumbs?: Record<string, string> }).thumbs ?? null
+}
+
+type Missing = { id: string; imageUrl: string; alt: string | null; chain: string; path: string }
+
+/** One small batch: the art's own address first, then the Helius copy. Returns the ones that truly failed. */
+async function fillBatch(batch: Missing[]): Promise<Missing[]> {
+  const made = await makePictures(batch.map(({ id, imageUrl, chain }) => ({ id, imageUrl, chain })))
+  if (!made) return []
+  const second = batch.filter((m) => !made[m.id] && m.alt)
+  if (second.length) {
+    const more = await makePictures(second.map(({ id, alt, chain }) => ({ id, imageUrl: alt!, chain })))
+    if (!more) return []
+    Object.assign(made, more)
+  }
+  return batch.filter((m) => !made[m.id])
 }
 
 const GIVE_UP_TRIES = 3
 const RETRY_AFTER_MS = 7 * 24 * 3600_000
-const FILL_BATCH = 12
+// Small batches so each cache call finishes well inside its 60 s limit, several at once.
+const FILL_BATCH = 2
+const FILL_PARALLEL = 4
 const FILL_BUDGET_MS = 240_000
 
 /**
@@ -63,7 +81,7 @@ const FILL_BUDGET_MS = 240_000
  */
 async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldToken[], sources: Map<string, string | null>) {
   const have = await cachedPictures(db).catch(() => new Set<string>())
-  const missing: { id: string; imageUrl: string; alt: string | null; chain: string; path: string }[] = []
+  const missing: Missing[] = []
   const swap = (chain: string, id: string, cdn: string | null, set: (url: string | null) => void) => {
     const path = thumbPath(chain, id)
     if (have.has(path)) return set(db.storage.from(THUMB_BUCKET).getPublicUrl(path).data.publicUrl)
@@ -86,19 +104,17 @@ async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldT
       const t = tries.get(m.path)
       return !t || t.tries < GIVE_UP_TRIES || started - t.last > RETRY_AFTER_MS
     })
-    for (let i = 0; i < todo.length && Date.now() - started < FILL_BUDGET_MS; i += FILL_BATCH) {
-      const batch = todo.slice(i, i + FILL_BATCH)
-      const made = await makePictures(batch.map(({ id, imageUrl, chain }) => ({ id, imageUrl, chain })))
-      // The art's own site failed: try the Helius copy instead.
-      const second = batch.filter((m) => !made[m.id] && m.alt)
-      if (second.length) Object.assign(made, await makePictures(second.map(({ id, alt, chain }) => ({ id, imageUrl: alt!, chain }))))
-      const failed = batch.filter((m) => !made[m.id])
-      if (failed.length) {
-        await db.from('nft_thumb_misses').upsert(failed.map((m) => ({
-          path: m.path, tries: (tries.get(m.path)?.tries ?? 0) + 1, last_try: new Date().toISOString(),
-        })))
+    const queue = [...todo]
+    await Promise.all(Array.from({ length: FILL_PARALLEL }, async () => {
+      while (queue.length && Date.now() - started < FILL_BUDGET_MS) {
+        const failed = await fillBatch(queue.splice(0, FILL_BATCH))
+        if (failed.length) {
+          await db.from('nft_thumb_misses').upsert(failed.map((m) => ({
+            path: m.path, tries: (tries.get(m.path)?.tries ?? 0) + 1, last_try: new Date().toISOString(),
+          })))
+        }
       }
-    }
+    }))
     known = null
   })
 }
