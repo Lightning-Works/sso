@@ -39,6 +39,17 @@ async function cachedPictures(db: SupabaseClient): Promise<Set<string>> {
   return names
 }
 
+async function makePictures(nfts: { id: string; imageUrl: string; chain: string }[]): Promise<Record<string, string>> {
+  const res = await fetch(`${SITE}/api/nft-thumbs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nfts }),
+    signal: AbortSignal.timeout(58_000),
+  }).catch(() => null)
+  if (!res?.ok) return {}
+  return ((await res.json().catch(() => ({}))) as { thumbs?: Record<string, string> }).thumbs ?? {}
+}
+
 const GIVE_UP_TRIES = 3
 const RETRY_AFTER_MS = 7 * 24 * 3600_000
 const FILL_BATCH = 12
@@ -52,16 +63,16 @@ const FILL_BUDGET_MS = 240_000
  */
 async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldToken[], sources: Map<string, string | null>) {
   const have = await cachedPictures(db).catch(() => new Set<string>())
-  const missing: { id: string; imageUrl: string; chain: string; path: string }[] = []
-  const swap = (chain: string, id: string, set: (url: string | null) => void) => {
+  const missing: { id: string; imageUrl: string; alt: string | null; chain: string; path: string }[] = []
+  const swap = (chain: string, id: string, cdn: string | null, set: (url: string | null) => void) => {
     const path = thumbPath(chain, id)
     if (have.has(path)) return set(db.storage.from(THUMB_BUCKET).getPublicUrl(path).data.publicUrl)
     set(null)
-    const src = sources.get(id)
-    if (src) missing.push({ id, imageUrl: src, chain, path })
+    const src = sources.get(id) ?? cdn
+    if (src) missing.push({ id, imageUrl: src, alt: cdn && cdn !== src ? cdn : null, chain, path })
   }
-  for (const n of nfts) swap(THUMB_DIRS.nft, n.mint, (u) => (n.image = u))
-  for (const t of tokens) swap(THUMB_DIRS.logo, t.mint, (u) => (t.logo = u))
+  for (const n of nfts) swap(THUMB_DIRS.nft, n.mint, n.image, (u) => (n.image = u))
+  for (const t of tokens) swap(THUMB_DIRS.logo, t.mint, t.logo, (u) => (t.logo = u))
   if (!missing.length) return
 
   after(async () => {
@@ -77,14 +88,10 @@ async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldT
     })
     for (let i = 0; i < todo.length && Date.now() - started < FILL_BUDGET_MS; i += FILL_BATCH) {
       const batch = todo.slice(i, i + FILL_BATCH)
-      const res = await fetch(`${SITE}/api/nft-thumbs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nfts: batch.map(({ id, imageUrl, chain }) => ({ id, imageUrl, chain })) }),
-        signal: AbortSignal.timeout(58_000),
-      }).catch(() => null)
-      if (!res?.ok) continue
-      const made = ((await res.json().catch(() => ({}))) as { thumbs?: Record<string, string> }).thumbs ?? {}
+      const made = await makePictures(batch.map(({ id, imageUrl, chain }) => ({ id, imageUrl, chain })))
+      // The art's own site failed: try the Helius copy instead.
+      const second = batch.filter((m) => !made[m.id] && m.alt)
+      if (second.length) Object.assign(made, await makePictures(second.map(({ id, alt, chain }) => ({ id, imageUrl: alt!, chain }))))
       const failed = batch.filter((m) => !made[m.id])
       if (failed.length) {
         await db.from('nft_thumb_misses').upsert(failed.map((m) => ({
@@ -135,10 +142,11 @@ export async function buildHoldings(db: SupabaseClient, userId: string, fresh = 
         const h = await solanaHoldings(w.wallet_address)
         const sources = new Map<string, string | null>()
         for (const n of h.nfts) sources.set(n.mint, n.source ?? n.image)
-        for (const t of h.tokens) sources.set(t.mint, t.logo)
+        for (const t of h.tokens) sources.set(t.mint, t.source ?? t.logo)
         await useOwnPictures(db, h.nfts, h.tokens, sources)
         const nfts = h.nfts.map((n) => ({ mint: n.mint, name: n.name, image: n.image, collection: n.collection }))
-        return { ...base, sol: h.sol, sol_logo: SOL_LOGO, tokens: h.tokens, nfts }
+        const tokens = h.tokens.map((t) => ({ mint: t.mint, symbol: t.symbol, name: t.name, amount: t.amount, logo: t.logo }))
+        return { ...base, sol: h.sol, sol_logo: SOL_LOGO, tokens, nfts }
       } catch {
         return { ...base, error: 'unavailable' }
       }

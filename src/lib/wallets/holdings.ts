@@ -9,7 +9,7 @@ const TIMEOUT_MS = 8000
 export const CAPS = { wallets: 20, tokens: 100, nfts: 200 }
 export const SOL_LOGO = 'https://assets.coingecko.com/coins/images/4128/large/solana.png'
 
-export interface HeldToken { mint: string; symbol: string; name: string; amount: number; logo: string | null }
+export interface HeldToken { mint: string; symbol: string; name: string; amount: number; logo: string | null; source?: string | null }
 export interface HeldNft { mint: string; name: string; image: string | null; collection: string | null; source?: string | null }
 export interface SolanaHoldings { sol: number; tokens: HeldToken[]; nfts: HeldNft[] }
 
@@ -95,6 +95,7 @@ export async function solanaHoldings(address: string): Promise<SolanaHoldings> {
         name: clean(item.content?.metadata?.name) || item.id.slice(0, 8),
         amount,
         logo: image(item),
+        source: original(item),
       })
     } else if (nfts.length < CAPS.nfts) {
       const collection = item.grouping?.find((g) => g.group_key === 'collection')?.group_value ?? null
