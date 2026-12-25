@@ -64,6 +64,7 @@
   /* Portal designer */
   --lw-page-wide: 80rem;
   --lw-page-narrow: 36rem;
+  --lw-buy-panel-height: 42rem;
   --lw-pick-min: 9rem;
   --lw-pick-place: 13.5rem;
   --lw-portal-shade: radial-gradient(circle closest-side, transparent 98%, rgba(0, 0, 0, 0.6) 100%);
@@ -1296,4 +1297,58 @@ textarea.lw-clip-prompt::placeholder {
 .lw-btn.lw-move-max {
   width: auto;
   padding: 0 1.25rem;
+}
+
+/* ============================================
+   BUY CRYPTO (/wallet/buy) AND CRYPTO COINS ADMIN (/admin/coins)
+   ============================================ */
+
+.lw-coin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--lw-card-min), 1fr));
+  gap: 0.5rem;
+}
+
+.lw-coin-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.lw-coin-logo {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+
+.lw-buy-panel {
+  width: 100%;
+  height: var(--lw-buy-panel-height);
+  border: 0;
+  border-radius: var(--lw-radius);
+  background: var(--lw-modal-bg);
+}
+
+.lw-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.65rem 1rem;
+  border-radius: var(--lw-radius-sm);
+  background-color: var(--lw-wallet-row-bg);
+  color: var(--lw-text-secondary);
+}
+
+.lw-receipt-detail {
+  color: var(--lw-text-muted);
+  font-size: 0.8rem;
+}
+
+.lw-admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--lw-text-secondary);
+  font-size: 0.85rem;
 }
