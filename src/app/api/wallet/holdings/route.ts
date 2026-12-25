@@ -4,6 +4,9 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { buildHoldings, rateLimited } from '@/lib/wallets/appHoldings'
 
+// Room for the background picture fill that runs after the reply.
+export const maxDuration = 300
+
 export async function GET(request: Request) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

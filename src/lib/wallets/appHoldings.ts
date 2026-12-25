@@ -22,7 +22,6 @@ const hits = new Map<string, number[]>()
 
 const SITE = 'https://sso.lightningworks.io'
 const THUMB_DIRS = { nft: 'solana', logo: 'solanalogo' }
-const MAKE_PER_CALL = 24
 let known: { at: number; names: Set<string> } | null = null
 
 /** Names of pictures already in our cache. Listed at most every 5 minutes. */
@@ -40,31 +39,59 @@ async function cachedPictures(db: SupabaseClient): Promise<Set<string>> {
   return names
 }
 
+const GIVE_UP_TRIES = 3
+const RETRY_AFTER_MS = 7 * 24 * 3600_000
+const FILL_BATCH = 12
+const FILL_BUDGET_MS = 240_000
+
 /**
  * Swap outside picture links for our own cached copies (Supabase storage, always up).
- * Pictures not cached yet keep their outside link this time and are made after the reply is sent.
+ * A picture not cached yet comes back empty (the game shows its placeholder) rather than as a link
+ * that may be dead; all of them are then fetched in the background after the reply is sent.
+ * Pictures whose origin failed 3 times are left alone for a week.
  */
 async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldToken[], sources: Map<string, string | null>) {
   const have = await cachedPictures(db).catch(() => new Set<string>())
-  const missing: { id: string; imageUrl: string; chain: string }[] = []
-  const swap = (chain: string, id: string, set: (url: string) => void) => {
+  const missing: { id: string; imageUrl: string; chain: string; path: string }[] = []
+  const swap = (chain: string, id: string, set: (url: string | null) => void) => {
     const path = thumbPath(chain, id)
-    if (have.has(path)) set(db.storage.from(THUMB_BUCKET).getPublicUrl(path).data.publicUrl)
-    else {
-      const src = sources.get(id)
-      if (src) missing.push({ id, imageUrl: src, chain })
-    }
+    if (have.has(path)) return set(db.storage.from(THUMB_BUCKET).getPublicUrl(path).data.publicUrl)
+    set(null)
+    const src = sources.get(id)
+    if (src) missing.push({ id, imageUrl: src, chain, path })
   }
   for (const n of nfts) swap(THUMB_DIRS.nft, n.mint, (u) => (n.image = u))
   for (const t of tokens) swap(THUMB_DIRS.logo, t.mint, (u) => (t.logo = u))
   if (!missing.length) return
+
   after(async () => {
-    await fetch(`${SITE}/api/nft-thumbs`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nfts: missing.slice(0, MAKE_PER_CALL) }),
-      signal: AbortSignal.timeout(55_000),
-    }).catch(() => {})
+    const started = Date.now()
+    const tries = new Map<string, { tries: number; last: number }>()
+    for (let i = 0; i < missing.length; i += 200) {
+      const { data } = await db.from('nft_thumb_misses').select('path, tries, last_try').in('path', missing.slice(i, i + 200).map((m) => m.path))
+      for (const r of data ?? []) tries.set(r.path, { tries: r.tries, last: Date.parse(r.last_try) })
+    }
+    const todo = missing.filter((m) => {
+      const t = tries.get(m.path)
+      return !t || t.tries < GIVE_UP_TRIES || started - t.last > RETRY_AFTER_MS
+    })
+    for (let i = 0; i < todo.length && Date.now() - started < FILL_BUDGET_MS; i += FILL_BATCH) {
+      const batch = todo.slice(i, i + FILL_BATCH)
+      const res = await fetch(`${SITE}/api/nft-thumbs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nfts: batch.map(({ id, imageUrl, chain }) => ({ id, imageUrl, chain })) }),
+        signal: AbortSignal.timeout(58_000),
+      }).catch(() => null)
+      if (!res?.ok) continue
+      const made = ((await res.json().catch(() => ({}))) as { thumbs?: Record<string, string> }).thumbs ?? {}
+      const failed = batch.filter((m) => !made[m.id])
+      if (failed.length) {
+        await db.from('nft_thumb_misses').upsert(failed.map((m) => ({
+          path: m.path, tries: (tries.get(m.path)?.tries ?? 0) + 1, last_try: new Date().toISOString(),
+        })))
+      }
+    }
     known = null
   })
 }
@@ -110,7 +137,7 @@ export async function buildHoldings(db: SupabaseClient, userId: string, fresh = 
         for (const n of h.nfts) sources.set(n.mint, n.source ?? n.image)
         for (const t of h.tokens) sources.set(t.mint, t.logo)
         await useOwnPictures(db, h.nfts, h.tokens, sources)
-        const nfts = h.nfts.map(({ source: _source, ...n }) => n)
+        const nfts = h.nfts.map((n) => ({ mint: n.mint, name: n.name, image: n.image, collection: n.collection }))
         return { ...base, sol: h.sol, sol_logo: SOL_LOGO, tokens: h.tokens, nfts }
       } catch {
         return { ...base, error: 'unavailable' }

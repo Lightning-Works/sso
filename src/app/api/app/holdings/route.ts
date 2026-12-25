@@ -26,6 +26,9 @@ function secretOk(got: string): boolean {
   return timingSafeEqual(a, b)
 }
 
+// Room for the background picture fill that runs after the reply.
+export const maxDuration = 300
+
 export async function POST(request: Request) {
   if (!secretOk(request.headers.get('x-lw-app-holdings-secret') || '')) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
