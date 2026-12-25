@@ -52,6 +52,7 @@ interface ThumbRequest {
 // single gateway being throttled no longer breaks thumbnails.
 const IPFS_GATEWAYS = [
   'https://gateway.pinata.cloud/ipfs/',
+  'https://ipfs.filebase.io/ipfs/',
   'https://dweb.link/ipfs/',
   'https://ipfs.io/ipfs/',
   'https://atomichub-ipfs.com/ipfs/',
@@ -59,7 +60,14 @@ const IPFS_GATEWAYS = [
 ]
 function ipfsCid(url: string): string | null {
   const m = url.match(/\/ipfs\/(.+)$/)
-  return m ? m[1] : null
+  if (m) return m[1]
+  // Subdomain gateways: https://<cid>.ipfs.nftstorage.link/<path>, https://<cid>.ipfs.dweb.link
+  try {
+    const u = new URL(url)
+    const sub = u.hostname.match(/^([a-z0-9]{46,})\.ipfs\./i)
+    if (sub) return sub[1] + (u.pathname === '/' ? '' : u.pathname)
+  } catch { /* not a URL */ }
+  return null
 }
 
 // Only public web addresses: no local, private-network or non-web links.
@@ -111,8 +119,9 @@ async function downloadImage(url: string): Promise<Buffer | null> {
   // Race a few gateways at once and take the first that returns a real image —
   // one gateway being throttled (429) no longer stalls the whole download, which
   // is what made generation so slow that most cards timed out before finishing.
-  const origin = (() => { try { return new URL(url).origin + '/ipfs/' } catch { return null } })()
-  const gateways = [...new Set([...(origin ? [origin] : []), ...IPFS_GATEWAYS])].slice(0, 4)
+  // The link's own gateway goes last: it is usually the throttled one (nftstorage.link, ipfs.io).
+  const origin = (() => { try { return url.includes('/ipfs/') ? new URL(url).origin + '/ipfs/' : null } catch { return null } })()
+  const gateways = [...new Set([...IPFS_GATEWAYS.slice(0, 3), ...(origin ? [origin] : [])])]
   try {
     return await Promise.any(gateways.map(g => fetchImageOrThrow(g + cid)))
   } catch {
