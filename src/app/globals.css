@@ -63,6 +63,7 @@
 
   /* Portal designer */
   --lw-page-wide: 80rem;
+  --lw-page-narrow: 36rem;
   --lw-pick-min: 9rem;
   --lw-pick-place: 13.5rem;
   --lw-portal-shade: radial-gradient(circle closest-side, transparent 98%, rgba(0, 0, 0, 0.6) 100%);
@@ -1254,4 +1255,45 @@ textarea.lw-clip-prompt::placeholder {
   font-family: monospace;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+/* ============================================
+   GAME WALLET (/wallet/move)
+   ============================================ */
+
+.lw-move-page {
+  max-width: var(--lw-page-narrow);
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.lw-move-note {
+  color: var(--lw-text-secondary);
+  text-align: center;
+}
+
+.lw-choice-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  text-align: left;
+}
+
+.lw-move-amount {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.lw-move-amount .lw-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lw-btn.lw-move-max {
+  width: auto;
+  padding: 0 1.25rem;
 }
