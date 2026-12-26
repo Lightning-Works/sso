@@ -1,21 +1,21 @@
 /** What a mirrored Portal's NFT says and shows. Public: wallets and marketplaces read it. Server only. */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { PORTAL_CHAIN, PORTAL_CONTRACT, PORTAL_SUPPLY, portalImage, portalTier, type PortalTier } from '../config'
+import { PORTAL_CHAIN, PORTAL_CONTRACT, PORTAL_SUPPLY, PORTAL_TOTAL, portalImage, portalTier, type PortalTier } from '../config'
+import { extraPortal } from '../mirror/extras'
+import { SITE, nftUrl, portalViewPath } from './links'
 import { slides, type FinalPick } from './picks'
 import type { PortalSlide } from './types'
 
-const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://sso.lightningworks.io').replace(/\/+$/, '')
-const path = (chain: string, network: string, tokenId: number) => `portals/${chain}/${network}/${tokenId}`
-
-export const nftUrl = (chain: string, network: string, tokenId: number): string => `${SITE}/api/${path(chain, network, tokenId)}`
-export const portalViewPath = (chain: string, network: string, tokenId: number): string => `/${path(chain, network, tokenId)}`
-
 export interface FinishedPortal { tokenId: number; tier: PortalTier; design: FinalPick[] | null; slides: PortalSlide[] }
 
-/** Null when that Portal hasn't been mirrored there. */
+/** Null when that Portal hasn't been mirrored there, or is an extra that hasn't been made. */
 export async function finishedPortal(db: SupabaseClient, chain: string, network: string, id: string): Promise<FinishedPortal | null> {
   const tokenId = Number(id)
-  if (!/^\d{1,4}$/.test(id) || tokenId < 1 || tokenId > PORTAL_SUPPLY) return null
+  if (!/^\d{1,4}$/.test(id) || tokenId < 1 || tokenId > PORTAL_TOTAL) return null
+  if (tokenId > PORTAL_SUPPLY) {
+    const extra = await extraPortal(db, chain, network, tokenId)
+    return extra && { tokenId, ...extra, slides: slides(extra.design) }
+  }
   const { data, error } = await db.from('portal_mirrors').select('design').match({
     source_chain: PORTAL_CHAIN.toLowerCase(), source_contract: PORTAL_CONTRACT.toLowerCase(), token_id: tokenId, dest_chain: chain, dest_network: network,
   }).maybeSingle()
@@ -29,7 +29,7 @@ export function nftJson(chain: string, network: string, p: FinishedPortal): obje
   const image = p.design ? `${nftUrl(chain, network, p.tokenId)}/image` : `${SITE}${portalImage(p.tier)}`
   return {
     name: `LW Portal #${p.tokenId}`,
-    description: `A mirror of LightningWorks Portal #${p.tokenId} on Ethereum.`,
+    description: p.tokenId > PORTAL_SUPPLY ? `LightningWorks Portal #${p.tokenId}.` : `A mirror of LightningWorks Portal #${p.tokenId} on Ethereum.`,
     image,
     ...(p.design && { animation_url: view, external_url: view }),
     attributes: [

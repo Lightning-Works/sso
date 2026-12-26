@@ -1,10 +1,12 @@
 /** The GoBanq vaults that hold the mirrors, one per destination chain. Server only. */
 import { GoBanqApiError, GoBanqAssetsClient } from '@/lib/gobanq/assetsClient'
-import { nftUrl } from '../design/nft'
+import { nftUrl } from '../design/links'
+import type { PortalTier } from '../config'
 import type { DestinationId } from './destinations'
 
 export interface VaultItem {
   number: number
+  tier: PortalTier
   asset: string
   status: 'minting' | 'vault' | 'releasing' | 'released'
   releaseSignature: string | null

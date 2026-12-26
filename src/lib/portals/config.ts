@@ -7,6 +7,8 @@
 export const PORTAL_CHAIN = 'Ethereum'
 export const PORTAL_CONTRACT = '0xD59De7961d5a681A6980A69Ac057225F901cEa86'
 export const PORTAL_SUPPLY = 777
+/** With the extras, which exist only as mirrors. */
+export const PORTAL_TOTAL = 1000
 export const PORTAL_TAB_NAME = 'LIGHTNINGWORKS PORTALS'
 
 export type PortalTier = 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary'
