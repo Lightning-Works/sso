@@ -496,3 +496,37 @@ Database: `docs/wallet-proofs-migration.sql`. Run it BEFORE deploying this code;
 ## GoBanq wallet
 
 The "GoBanq Wallet (Solana)" row appears when `NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN` is set. It opens the self-custody wallet (repo Go-Banq/Keys) in its own window. See `src/lib/wallets/gobanq.ts`.
+
+## POST /api/app/wallet (server-to-server): the ONE LightningWorks wallet
+
+Each person has one self-custody GoBanq Keys Solana wallet, with the same address in the game, on LW-SSO and in Telegram. Payouts only ever go to it.
+
+**Header:** X-LW-App-Wallet-Secret. Each app has its own secret, so one can be revoked alone:
+- LW_APP_WALLET_SECRET_GAME
+- LW_APP_WALLET_SECRET_LWB
+
+**Who:** send `user` (an SSO uuid) or `telegram_id`. A Telegram id only works through a verified DiviGo link.
+
+**Actions:**
+- `get`: returns `{ user, address | null }`.
+- `challenge` with `address`: returns `{ message, at }`. The message is good for a few minutes.
+- `link` with `address`, `message`, `at` and `signature` (base64 of the Keys signature): returns `{ linked, address, isNew }`.
+
+**Errors:**
+
+| Error | Status | Meaning |
+|---|---|---|
+| unauthorized | 401 | Missing or wrong app secret |
+| bad_action | 400 | Action isn't get, challenge or link |
+| bad_address | 400 | Not a valid Solana address |
+| bad_request | 400 | Message or signature missing or malformed |
+| expired | 400 | The challenge is too old, or isn't one this server made |
+| bad_signature | 400 | The signature doesn't match the wallet |
+| no_user | 404 | No such account, or no verified link for that Telegram id |
+| has_other_wallet | 409 | The person already has a different LightningWorks wallet; its address comes back with the error |
+| taken | 409 | That wallet belongs to another account |
+| rate_limited | 429 | More than 30 calls a minute for one person |
+
+**Rules:**
+- An app can't replace an existing wallet. Only the website can, after a sign-in in the last 10 minutes.
+- The database allows one LightningWorks wallet per account, and one owner per Solana address (docs/lw-wallet-migration.sql).

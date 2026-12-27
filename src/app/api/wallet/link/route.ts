@@ -3,6 +3,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { claimIsOurs, isProvable, isSigned, proofKey, tidyAddress } from '@/lib/wallets/proof'
 import { proofSecret, signedInUser } from '@/lib/wallets/claimRequest'
+import { LW_WALLET_PROVIDER, REPLACE_SIGNIN_MS, saveLwWallet } from '@/lib/wallets/lwWallet'
 
 const PROVIDERS = { solana: ['phantom', 'solflare', 'gobanq'], evm: ['metamask'], divi: ['divi'] }
 
@@ -25,6 +26,20 @@ export async function POST(request: Request) {
   }
 
   const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+
+  // The one LightningWorks wallet: one per account, one account per address, replacing needs a fresh sign-in.
+  if (chain === 'solana' && provider === LW_WALLET_PROVIDER) {
+    const { data: found } = await db.auth.admin.getUserById(user.id)
+    const signedInAt = Date.parse(found?.user?.last_sign_in_at || '')
+    const fresh = Number.isFinite(signedInAt) && Date.now() - signedInAt < REPLACE_SIGNIN_MS
+    const saved = await saveLwWallet(db, user.id, address, fresh)
+    if (saved.ok) return NextResponse.json({ linked: true, isNew: saved.isNew })
+    if (saved.reason === 'has_other_wallet') {
+      return NextResponse.json({ error: 'You already have a LightningWorks wallet. Sign out and back in to replace it.' }, { status: 409 })
+    }
+    if (saved.reason === 'taken') return NextResponse.json({ error: 'That wallet belongs to another account.' }, { status: 409 })
+    return NextResponse.json({ error: "Couldn't save the wallet. Please try again." }, { status: 500 })
+  }
   const linked = await db.from('connected_wallets').select('chain_type, wallet_address').eq('user_id', user.id)
   let error = linked.error
   // The same EVM address may already be saved with different capitals.
