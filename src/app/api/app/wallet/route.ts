@@ -3,7 +3,8 @@
  * create, the person's ONE LightningWorks wallet (a self-custody GoBanq Keys Solana wallet).
  *
  * Auth: header X-LW-App-Wallet-Secret, one secret per app so each can be revoked on its own:
- *   LW_APP_WALLET_SECRET_GAME, LW_APP_WALLET_SECRET_LWB.
+ *   LW_APP_WALLET_SECRET_GAME, LW_APP_WALLET_SECRET_LWB (all actions),
+ *   LW_APP_WALLET_SECRET_PAYOUTS (the HAROLD payout service: 'get' only).
  * Who: { user: '<SSO uuid>' } or { telegram_id: '<digits>' } (through a verified DiviGo link only).
  *
  *   { action: 'get', who }                          -> { user, address | null }
@@ -22,21 +23,28 @@ import { proofSecret } from '@/lib/wallets/claimRequest'
 import { lwWalletAddress, saveLwWallet, userByTelegram } from '@/lib/wallets/lwWallet'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const SECRETS = ['LW_APP_WALLET_SECRET_GAME', 'LW_APP_WALLET_SECRET_LWB']
+const ALL = ['get', 'challenge', 'link']
+/** Each caller's secret, and what it may do. */
+const SECRETS: Record<string, string[]> = {
+  LW_APP_WALLET_SECRET_GAME: ALL,
+  LW_APP_WALLET_SECRET_LWB: ALL,
+  LW_APP_WALLET_SECRET_PAYOUTS: ['get'],
+}
 
 function svc() {
   return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 }
 
-function secretOk(got: string): boolean {
-  if (!got) return false
+/** The actions this secret allows; empty if it matches no caller. */
+function allowedFor(got: string): string[] {
+  if (!got) return []
   const a = createHash('sha256').update(got).digest()
-  let ok = false
-  for (const name of SECRETS) {
+  let allowed: string[] = []
+  for (const [name, actions] of Object.entries(SECRETS)) {
     const expected = process.env[name] || ''
-    if (expected && timingSafeEqual(a, createHash('sha256').update(expected).digest())) ok = true
+    if (expected && timingSafeEqual(a, createHash('sha256').update(expected).digest())) allowed = actions
   }
-  return ok
+  return allowed
 }
 
 // Per user, per server copy: enough for real use, too few to hammer the database.
@@ -67,11 +75,11 @@ async function who(db: SupabaseClient, body: Body): Promise<{ id: string; accoun
 }
 
 export async function POST(request: Request) {
-  if (!secretOk(request.headers.get('x-lw-app-wallet-secret') || '')) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
+  const allowed = allowedFor(request.headers.get('x-lw-app-wallet-secret') || '')
+  if (!allowed.length) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const body = (await request.json().catch(() => ({}))) as Body
-  if (!['get', 'challenge', 'link'].includes(String(body.action))) return NextResponse.json({ error: 'bad_action' }, { status: 400 })
+  if (!ALL.includes(String(body.action))) return NextResponse.json({ error: 'bad_action' }, { status: 400 })
+  if (!allowed.includes(String(body.action))) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
 
   const db = svc()
   const user = await who(db, body)

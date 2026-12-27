@@ -504,6 +504,7 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 **Header:** X-LW-App-Wallet-Secret. Each app has its own secret, so one can be revoked alone:
 - LW_APP_WALLET_SECRET_GAME
 - LW_APP_WALLET_SECRET_LWB
+- LW_APP_WALLET_SECRET_PAYOUTS: the HAROLD payout service, which may only use `get` (anything else gets 403 forbidden)
 
 **Who:** send `user` (an SSO uuid) or `telegram_id`. A Telegram id only works through a verified DiviGo link.
 
