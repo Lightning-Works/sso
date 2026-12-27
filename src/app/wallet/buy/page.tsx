@@ -111,7 +111,7 @@ export default function BuyCoins() {
 
   return (
     <div className="lw-account-page">
-      <div className="lw-move-page">
+      <div className="lw-move-page lw-buy-page">
         <h1 className="lw-heading-xl">Buy crypto</h1>
 
         {off && <p className="lw-move-note">{off}</p>}
@@ -137,7 +137,10 @@ export default function BuyCoins() {
               <div role="radiogroup" aria-label="Send to" className="lw-choice-list">
                 {wallets.map((w) => (
                   <button key={w.address} role="radio" aria-checked={w.address === dest} className="lw-choice lw-choice-row" disabled={!!busy} onClick={() => setDest(w.address)}>
-                    <span>{`${NAMES[w.kind] ?? 'Wallet'} ${shortenAddress(w.address)}`}</span>
+                    <span className="lw-wallet-label">
+                      <span className="lw-wallet-name">{NAMES[w.kind] ?? 'Wallet'}</span>
+                      <span className="lw-wallet-addr">{shortenAddress(w.address)}</span>
+                    </span>
                     <span>{w.game ? 'Game wallet' : ''}</span>
                   </button>
                 ))}

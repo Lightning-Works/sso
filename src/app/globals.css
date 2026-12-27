@@ -64,7 +64,10 @@
   /* Portal designer */
   --lw-page-wide: 80rem;
   --lw-page-narrow: 36rem;
-  --lw-buy-panel-height: 42rem;
+  --lw-buy-panel-height: max(44rem, 85vh);
+  --lw-page-buy: 48rem;
+  --lw-wallet-name-size: 1rem;
+  --lw-wallet-addr-size: 0.8rem;
   --lw-pick-min: 9rem;
   --lw-pick-place: 13.5rem;
   --lw-portal-shade: radial-gradient(circle closest-side, transparent 98%, rgba(0, 0, 0, 0.6) 100%);
@@ -1282,6 +1285,28 @@ textarea.lw-clip-prompt::placeholder {
   align-items: center;
   gap: 1rem;
   text-align: left;
+}
+
+.lw-move-page.lw-buy-page {
+  max-width: var(--lw-page-buy);
+}
+
+.lw-wallet-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.lw-wallet-name {
+  font-weight: 700;
+  font-size: var(--lw-wallet-name-size);
+  color: var(--lw-text-white);
+}
+
+.lw-wallet-addr {
+  font-size: var(--lw-wallet-addr-size);
+  color: var(--lw-text-secondary);
 }
 
 .lw-move-amount {

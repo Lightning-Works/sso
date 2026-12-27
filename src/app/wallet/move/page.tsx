@@ -17,7 +17,12 @@ interface Coin { mint: string | null; symbol: string; amount: number }
 const NAMES: Record<string, string> = { phantom: 'Phantom', solflare: 'Solflare', gobanq_keys: 'GoBanq', lwb: 'LightningWorks Bot', metamask: 'MetaMask' }
 const SIGNERS = new Set(['phantom', 'solflare', 'gobanq_keys'])
 
-const label = (w: Wallet) => `${NAMES[w.kind] ?? 'Wallet'} ${shortenAddress(w.address)}`
+const label = (w: Wallet) => (
+  <span className="lw-wallet-label">
+    <span className="lw-wallet-name">{NAMES[w.kind] ?? 'Wallet'}</span>
+    <span className="lw-wallet-addr">{shortenAddress(w.address)}</span>
+  </span>
+)
 const SOL_FEE_RESERVE = 0.003
 const toBase64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
@@ -134,7 +139,7 @@ export default function MoveToGameWallet() {
               <div role="radiogroup" aria-label="Game wallet" className="lw-choice-list">
                 {wallets.map((w) => (
                   <button key={w.address} role="radio" aria-checked={w.game} className="lw-choice lw-choice-row" disabled={!!busy} onClick={() => !w.game && chooseGame(w.address)}>
-                    <span>{label(w)}</span>
+                    {label(w)}
                     <span>{w.error ? 'Unavailable' : `${fmt(w.sol ?? 0)} SOL`}</span>
                   </button>
                 ))}
@@ -149,7 +154,7 @@ export default function MoveToGameWallet() {
                   {sources.map((w) => (
                     <button key={w.address} role="radio" aria-checked={w.address === from} className="lw-choice lw-choice-row" disabled={!!busy || !!w.error}
                       onClick={() => { setFrom(w.address); setCoin(undefined); setAmount('') }}>
-                      <span>{label(w)}</span>
+                      {label(w)}
                       <span>{w.error ? 'Unavailable' : `${fmt(w.sol ?? 0)} SOL`}</span>
                     </button>
                   ))}
