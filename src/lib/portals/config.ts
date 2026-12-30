@@ -9,6 +9,9 @@ export const PORTAL_CONTRACT = '0xD59De7961d5a681A6980A69Ac057225F901cEa86'
 export const PORTAL_SUPPLY = 777
 /** With the extras, which exist only as mirrors. */
 export const PORTAL_TOTAL = 1000
+/** Sent with the first mirror of each Portal, at the going rate. See gifts.ts. */
+export const GIFT_USD = 80
+export const GIFT_TEXT = `$${GIFT_USD} of $LWT`
 export const PORTAL_TAB_NAME = 'LIGHTNINGWORKS PORTALS'
 
 export type PortalTier = 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary'

@@ -2,7 +2,8 @@
 
 /** The Portal Mirror section. Every state shown here comes from the server; this never decides one itself. */
 import { useCallback, useEffect, useState } from 'react'
-import type { MirrorScreen, MirrorView, PortalCard } from '@/lib/portals/mirror/destinations'
+import { GIFT_TEXT } from '@/lib/portals/config'
+import { comesWithGift, type MirrorScreen, type MirrorView, type PortalCard } from '@/lib/portals/mirror/destinations'
 import { PortalDesigner } from './PortalDesigner'
 
 const LABEL: Record<MirrorView['state'], string> = { available: 'MIRROR', progress: 'IN PROGRESS', mirrored: 'ALREADY MIRRORED', unavailable: 'NOT READY' }
@@ -84,6 +85,7 @@ export function PortalMirror() {
               {portal.mirrors.map((m) => (
                 <div key={m.destination} className="lw-mirror-dest">
                   <span>{screen.destinations.find((d) => d.id === m.destination)?.name}</span>
+                  {m.state === 'available' && comesWithGift(portal, m.destination) && <span className="lw-mirror-gift">+ {GIFT_TEXT}</span>}
                   {m.state === 'available' ? (
                     <button className="lw-btn lw-btn-primary" onClick={() => setChoice({ tokenId: portal.tokenId, destination: m.destination })}>{LABEL.available}</button>
                   ) : (

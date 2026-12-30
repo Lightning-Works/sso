@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import type { Pick } from '@/lib/portals/design/types'
-import type { MirrorScreen, MirrorView, PortalCard } from '@/lib/portals/mirror/destinations'
+import { GIFT_TEXT } from '@/lib/portals/config'
+import { comesWithGift, type MirrorScreen, type MirrorView, type PortalCard } from '@/lib/portals/mirror/destinations'
 import { signAsEvm, WrongAccountError } from '@/lib/wallets/evm'
 import { shortenAddress } from '@/lib/wallets/types'
 import { postJson } from './postJson'
@@ -49,6 +50,7 @@ export function MirrorConfirm({ portal, destination, picks, result, onResult, on
     <div>
       <div className="lw-row"><span className="lw-row-label">Tier</span><span className="lw-row-value">{portal.tier}</span></div>
       <div className="lw-row"><span className="lw-row-label">To</span><span className="lw-row-value">{destination.name}</span></div>
+      {comesWithGift(portal, destination.id) && <div className="lw-row"><span className="lw-row-label">Comes with</span><span className="lw-row-value">{GIFT_TEXT}</span></div>}
 
       {result.state === 'mirrored' ? (
         <div className="lw-form">

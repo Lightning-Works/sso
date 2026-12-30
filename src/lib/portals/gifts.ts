@@ -5,8 +5,8 @@
  */
 import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { GIFT_USD } from './config'
 
-export const GIFT_USD = 80
 const WINDOW_S = 5 * 60
 const MAX_ITEMS = 200
 

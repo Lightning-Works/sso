@@ -683,6 +683,10 @@ input.lw-input::placeholder {
   text-align: center;
 }
 
+.lw-mirror-dest .lw-mirror-gift {
+  color: var(--lw-text-white);
+}
+
 .lw-mirror-state {
   padding: 0.6rem 0.25rem;
   color: var(--lw-text-secondary);

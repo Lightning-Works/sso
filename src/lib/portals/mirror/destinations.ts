@@ -36,6 +36,10 @@ export interface PortalCard {
   mirrors: MirrorView[]
 }
 
+/** One gift per Portal, ever: a mirror on a second chain doesn't come with another. */
+export const comesWithGift = (portal: PortalCard, destination: DestinationId): boolean =>
+  portal.mirrors.every((m) => m.destination === destination || m.state === 'available' || m.state === 'unavailable')
+
 export interface MirrorScreen {
   destinations: { id: DestinationId; name: string; wallets: string[] }[]
   portals: PortalCard[]
