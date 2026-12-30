@@ -74,7 +74,7 @@ function lwToNftItems(nfts: LwNft[], contract: LwContract): NftItem[] {
       chain: nft.chain || contract.chain,
       externalUrl: nft.link,
       rarity: tier || undefined,
-      tokenType: contract.token_type,
+      tokenType: nft.chain ? undefined : contract.token_type,
       contractAddress: nft.chain ? undefined : contract.contract_address,
       tokenId: nft.token_id,
       attributes: nft.attributes
