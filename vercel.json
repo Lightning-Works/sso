@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/mining-snapshot",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/portal-mirrors",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

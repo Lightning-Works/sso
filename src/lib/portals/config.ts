@@ -36,4 +36,4 @@ export const portalImage = (tier: PortalTier): string => `/portals/${tier.toLowe
 
 /** The same address on Polygon is a different collection, so the chain must match too. */
 export const isPortalContract = (chain: string, address: string): boolean =>
-  chain === PORTAL_CHAIN && address.toLowerCase() === PORTAL_CONTRACT.toLowerCase()
+  chain.toLowerCase() === PORTAL_CHAIN.toLowerCase() && address.toLowerCase() === PORTAL_CONTRACT.toLowerCase()

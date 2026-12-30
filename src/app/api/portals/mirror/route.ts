@@ -6,6 +6,8 @@ import { portalsOwnedBy } from '@/lib/portals/owners'
 import { mirrorRoute } from '@/lib/portals/mirror/request'
 import { mirrorPortal, mirrorScreen } from '@/lib/portals/mirror/service'
 
+export const maxDuration = 60
+
 export async function GET(request: Request) {
   const asked = Number(new URL(request.url).searchParams.get('tokenId'))
   return mirrorRoute(async ({ user, db, deps }) => {

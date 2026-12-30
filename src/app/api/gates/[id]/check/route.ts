@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { trustedWallets } from '@/lib/wallets/trusted'
 import { heldCount, heldLwNfts } from '@/lib/evm/held'
+import { isPortalContract } from '@/lib/portals/config'
 import { NextResponse } from 'next/server'
 import { EVM_CHAINS, SOLANA_RPC, WAX_RPC, rpcCall } from '@/lib/blockchain/rpc'
 
@@ -233,12 +234,14 @@ interface RuleResult { rule_type: string; pass: boolean; detail: string }
 
 async function evaluateRule(rule: GateRule, wallets: { evm: string[]; solana: string[]; wax: string[]; divi: string[] }): Promise<RuleResult> {
   const op = rule.operator || 'must_have'
+  // A Portal counts on every chain it's been mirrored to, so for Portals their Solana wallets are checked as well.
+  const nftWallets = rule.collection_address && isPortalContract(rule.evm_chain || 'polygon', rule.collection_address) ? [...wallets.evm, ...wallets.solana] : wallets.evm
 
   switch (rule.rule_type) {
     case 'nft_ownership': {
       let result = { owns: false, count: 0 }
       if (rule.chain === 'evm' && rule.collection_address) {
-        result = await checkEvmNftOwnership(wallets.evm, rule.collection_address, rule.evm_chain || 'polygon')
+        result = await checkEvmNftOwnership(nftWallets, rule.collection_address, rule.evm_chain || 'polygon')
       } else if (rule.chain === 'solana' && rule.collection_address) {
         result = await checkSolanaNftOwnership(wallets.solana, rule.collection_address)
       } else if (rule.chain === 'wax' && rule.collection_address) {
@@ -251,7 +254,7 @@ async function evaluateRule(rule: GateRule, wallets: { evm: string[]; solana: st
     case 'nft_collection_count': {
       let count = 0
       if (rule.chain === 'evm' && rule.collection_address) {
-        count = (await checkEvmNftOwnership(wallets.evm, rule.collection_address, rule.evm_chain || 'polygon')).count
+        count = (await checkEvmNftOwnership(nftWallets, rule.collection_address, rule.evm_chain || 'polygon')).count
       } else if (rule.chain === 'solana' && rule.collection_address) {
         count = (await checkSolanaNftOwnership(wallets.solana, rule.collection_address)).count
       } else if (rule.chain === 'wax' && rule.collection_address) {
@@ -265,7 +268,7 @@ async function evaluateRule(rule: GateRule, wallets: { evm: string[]; solana: st
       if (!rule.trait_type) return { rule_type: rule.rule_type, pass: false, detail: 'trait_type required' }
       let found = false
       if (rule.chain === 'evm' && rule.collection_address) {
-        found = await checkEvmNftTrait(wallets.evm, rule.collection_address, rule.evm_chain || 'polygon', rule.trait_type, rule.trait_value || undefined)
+        found = await checkEvmNftTrait(nftWallets, rule.collection_address, rule.evm_chain || 'polygon', rule.trait_type, rule.trait_value || undefined)
       } else if (rule.chain === 'solana' && rule.collection_address) {
         found = await checkSolanaNftTrait(wallets.solana, rule.collection_address, rule.trait_type, rule.trait_value || undefined)
       } else if (rule.chain === 'wax' && rule.collection_address) {

@@ -7,7 +7,7 @@ import { PortalDesigner } from './PortalDesigner'
 
 const LABEL: Record<MirrorView['state'], string> = { available: 'MIRROR', progress: 'IN PROGRESS', mirrored: 'ALREADY MIRRORED', unavailable: 'NOT READY' }
 const WATCH_MS = 4000
-const WATCH_TRIES = 30
+const WATCH_TRIES = 150
 
 async function load(tokenId?: number): Promise<MirrorScreen> {
   const res = await fetch(`/api/portals/mirror${tokenId ? `?tokenId=${tokenId}` : ''}`, { cache: 'no-store' })

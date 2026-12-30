@@ -28,6 +28,8 @@ export interface MirrorDeps {
   provenWallets: (userId: string, chain: string) => Promise<string[]>
   /** The 5 choices, checked: real characters, and only this user's own finished animations. */
   design: (userId: string, picks: unknown) => Promise<FinalPick[]>
+  /** The permanent link to a Portal's art, or null while it's still being stored. */
+  art: (vault: Vault, record: MirrorRecord) => Promise<string | null>
   now?: () => number
 }
 
@@ -105,13 +107,16 @@ export async function mirrorPortal(d: MirrorDeps, user: MirrorUser, req: MirrorR
 }
 
 /**
- * Null when the vault gave no clear answer: the record stays, and the claim is asked again later.
+ * Null while its art is still being stored, or when the vault gave no clear answer: the record stays, and the claim
+ * is asked again later.
  * A refusal clears the record only on the first try. Later, an earlier try may already have got through.
  */
 async function release(d: MirrorDeps, vault: Vault, record: MirrorRecord, first: boolean): Promise<VaultItem | null> {
   let result
   try {
-    result = await vault.release(record.token_id, record.dest_wallet, record.id)
+    const uri = await d.art(vault, record)
+    if (!uri) return null
+    result = await vault.release(record.token_id, record.dest_wallet, record.id, uri)
   } catch (e) {
     console.error(`portal mirror #${record.token_id} not answered:`, (e as Error).message)
     return null
@@ -175,4 +180,17 @@ export async function mirrorScreen(d: MirrorDeps, user: MirrorUser, owned: Porta
       mirrors: columns.map((c) => c.view(Number(p.token_id))),
     })),
   }
+}
+
+/** Moves every unfinished claim on one chain along, for owners who closed the page. */
+export async function finishMirrors(d: MirrorDeps, destination: Destination): Promise<{ waiting: number; finished: number }> {
+  const vault = d.vault(destination.id)
+  if (!vault) return { waiting: 0, finished: 0 }
+  const claims = await d.records.find(destination.id, vault.network)
+  let finished = 0
+  for (const claim of claims) {
+    const item = await release(d, vault, claim, false).catch(() => null)
+    if (item?.status === 'released') finished++
+  }
+  return { waiting: claims.length - finished, finished }
 }

@@ -24,8 +24,9 @@ export const animator = {
   /** False when the prompt asks for something that can't go in a Portal. Throws if it couldn't be checked. */
   allowed: async (prompt: string): Promise<boolean> => (await call<{ ok: boolean }>({ action: 'check', prompt })).ok === true,
   start: async (image: string, prompt: string): Promise<string> => (await call<{ job: string }>({ action: 'start', image_url: pictureUrl(image), prompt })).job,
-  async progress(job: string): Promise<Progress> {
-    const r = await call<{ state: 'making' | 'failed' | 'ready'; error?: string; video?: string }>({ action: 'status', job })
+  /** A finished clip has been looked at against its picture before it comes back. */
+  async progress(job: string, image: string): Promise<Progress> {
+    const r = await call<{ state: 'making' | 'failed' | 'ready'; error?: string; video?: string }>({ action: 'status', job, image_url: pictureUrl(image) })
     if (r.state === 'ready' && r.video) return { state: 'ready', video: Buffer.from(r.video, 'base64') }
     return r.state === 'failed' || r.state === 'ready' ? { state: 'failed', why: r.error ?? 'no video' } : { state: 'making' }
   },

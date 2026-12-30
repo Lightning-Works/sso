@@ -3,6 +3,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { trustedWallets } from '@/lib/wallets/trusted'
 import { FREE_RPCS } from '@/lib/evm/client'
 import { heldCount, heldLwNfts } from '@/lib/evm/held'
+import { isPortalContract } from '@/lib/portals/config'
 import { rpcCall } from '@/lib/blockchain/rpc'
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
@@ -333,7 +334,11 @@ export async function OPTIONS() {
 // ── Rule Evaluator ──
 
 async function evaluateRule(userId: string, rule: GateRule): Promise<GateResult> {
-  const wallets = await getUserWallets(userId, rule.chain)
+  // A Portal counts on every chain it's been mirrored to, so for Portals their Solana wallets are checked as well.
+  const portals = !!rule.collection && (rule.chain ?? 'evm') === 'evm' && isPortalContract(rule.evm_chain || 'ethereum', rule.collection)
+  const wallets = portals
+    ? (await getUserWallets(userId)).filter((w) => w.chain_type === 'evm' || w.chain_type === 'solana').map((w) => ({ ...w, chain_type: 'evm' }))
+    : await getUserWallets(userId, rule.chain)
 
   switch (rule.type) {
     case 'token_balance': {

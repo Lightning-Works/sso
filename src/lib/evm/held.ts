@@ -5,7 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseAbi, type Hex } from 'viem'
 import { isPortalContract } from '@/lib/portals/config'
-import { portalsOwnedBy } from '@/lib/portals/owners'
+import { portalsHeldBy } from '@/lib/portals/held'
 import { evmClient } from './client'
 
 const ABI = parseAbi([
@@ -105,7 +105,10 @@ export interface HeldNft {
   attributes: { trait_type?: string; value?: unknown }[]
 }
 
-/** For benefit checks: the held NFTs with their traits, or null if this isn't one of our collections. */
+/**
+ * For benefit checks: the held NFTs with their traits, or null if this isn't one of our collections. A Portal counts on
+ * every chain it's been mirrored to, so for Portals pass the person's Solana wallets too.
+ */
 export async function heldLwNfts(db: SupabaseClient, chain: string, contract: string, wallets: string[]): Promise<HeldNft[] | null> {
   if (!isEvm(contract) || !evmClient(chain)) return null
   const { data: found, error } = await db.from('lw_nft_contracts').select('id, chain').ilike('contract_address', contract)
@@ -113,7 +116,7 @@ export async function heldLwNfts(db: SupabaseClient, chain: string, contract: st
   const ours = found.find((c) => (c.chain as string).toLowerCase() === chain.toLowerCase())
   if (!ours) return null
   if (isPortalContract(ours.chain, contract)) {
-    return (await portalsOwnedBy(wallets, ours.id)).map((p) => ({ tokenId: p.token_id, attributes: p.attributes }))
+    return (await portalsHeldBy(wallets, ours.id)).map((p) => ({ tokenId: p.token_id, attributes: p.attributes }))
   }
   const ids = await heldTokenIds(chain, contract, wallets, () => storedTokenIds(db, ours.id))
   const traits = new Map<string, HeldNft['attributes']>()

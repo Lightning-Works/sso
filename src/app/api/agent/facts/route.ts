@@ -20,6 +20,7 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { balance, getNfts, diviGoConfigured, type MsgRoute } from '@/lib/divigo/client'
 import { NextResponse } from 'next/server'
+import { holdsPortal } from '@/lib/portals/held'
 
 const CLOSED = {
   linked: false,
@@ -113,6 +114,9 @@ export async function POST(request: Request) {
     diviBalance = typeof diviRaw === 'number' ? diviRaw : Number(diviRaw) || 0
     ownsPortalNft = portalRes.status === 'fulfilled' ? portalRes.value.length > 0 : false
   }
+
+  // A Portal in a wallet they've proven here counts too, on Ethereum or mirrored.
+  if (!ownsPortalNft) ownsPortalNft = await holdsPortal(db, who.userId).catch(() => false)
 
   // Subscription + age-verification are not modelled in LW-SSO yet -> false for now (Phase 2 of
   // the build plan). Kept in the response so the bot contract stays stable.

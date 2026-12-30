@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { evmClient } from '@/lib/evm/client'
 import { heldTokenIds, storedTokenIds } from '@/lib/evm/held'
 import { isPortalContract, PORTAL_TAB_NAME } from '@/lib/portals/config'
-import { portalsOwnedBy } from '@/lib/portals/owners'
+import { portalsHeldBy } from '@/lib/portals/held'
 
 export async function POST(request: Request) {
   // Verify user is authenticated
@@ -31,13 +31,17 @@ export async function POST(request: Request) {
 
   if (!allContracts) return NextResponse.json({ contracts: [], nfts: {} })
 
+  // Test-network Portals show only to the people testing them.
+  const { data: profile } = await serviceDb.from('profiles').select('role').eq('id', user.id).single()
+  const test = profile?.role === 'superadmin'
+
   const owned: Record<number, unknown[]> = {}
 
   // Checked side by side; the results keep the order of allContracts.
   const checked = await Promise.all(allContracts.map(async (contract) => {
     if (isPortalContract(contract.chain, contract.contract_address)) {
       try {
-        const portals = await portalsOwnedBy(walletAddresses, contract.id)
+        const portals = await portalsHeldBy(walletAddresses, contract.id, { test })
         if (portals.length === 0) return null
         owned[contract.id] = portals
         return { ...contract, collection_name: PORTAL_TAB_NAME }

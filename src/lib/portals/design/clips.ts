@@ -120,7 +120,7 @@ async function advance(d: ClipDeps, row: ClipRow): Promise<ClipRow | null> {
   if (row.status === 'paid') return start(d, row)
   if (row.status !== 'making') return row
   if (!row.job) return quiet > LOST_START_MS ? again(d, row) : row
-  const now = await d.animator.progress(row.job)
+  const now = await d.animator.progress(row.job, row.image)
   if (now.state === 'making') return quiet > LOST_JOB_MS ? again(d, row) : row
   if (now.state === 'failed') {
     console.error(`portal clip ${row.id} failed:`, now.why)
