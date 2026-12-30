@@ -196,8 +196,10 @@ const PER_CHECK = 20
 const RECHECK_CLOSED_MS = 5 * 60_000
 /** Reference lookups read up to this many pages of 100 signatures (failed ones cost nothing). */
 const REFERENCE_PAGES = 3
-/** At most this many transactions are opened per deposit per check. */
+/** At most this many transactions are opened per deposit per check... */
 const MAX_TX_LOADS = 25
+/** ...and per check in total. */
+const LOADS_PER_CHECK = 150
 
 type Verdict = { ok: true } | { ok: false; reachedPool: boolean; why: string }
 
@@ -240,48 +242,63 @@ export async function checkPending(db: SupabaseClient, app: string): Promise<voi
   if (Date.now() - (lastCheck.get(app) ?? 0) < CHECK_EVERY_MS) return
   lastCheck.set(app, Date.now())
   const now = Date.now()
-  const pick = (statuses: string[], gap: number, limit: number) => db.from('app_deposits').select(ROW).eq('app', app).in('status', statuses)
-    .gte('created_at', new Date(now - SENT_EXPIRE_MS).toISOString())
-    .or(`last_checked_at.is.null,last_checked_at.lt.${new Date(now - gap).toISOString()}`)
-    .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(limit)
+  const pick = (statuses: string[], gap: number, limit: number, within24h: boolean) => {
+    let q = db.from('app_deposits').select(ROW).eq('app', app).in('status', statuses)
+    // Open rows are always checked until closed; given-up rows only for their first 24 hours.
+    if (within24h) q = q.gte('created_at', new Date(now - SENT_EXPIRE_MS).toISOString())
+    return q.or(`last_checked_at.is.null,last_checked_at.lt.${new Date(now - gap).toISOString()}`)
+      .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(limit)
+  }
   // Sent first, then started, then (less often) given-up rows in case their coins arrived late.
   const [sent, started, closed] = await Promise.all([
-    pick(['sent'], CHECK_EVERY_MS, PER_CHECK), pick(['started'], CHECK_EVERY_MS, PER_CHECK), pick(['expired', 'failed'], RECHECK_CLOSED_MS, PER_CHECK / 2),
+    pick(['sent'], CHECK_EVERY_MS, PER_CHECK, false), pick(['started'], CHECK_EVERY_MS, PER_CHECK, false),
+    pick(['expired', 'failed'], RECHECK_CLOSED_MS, PER_CHECK / 2, true),
   ])
   const rows = [...((sent.data ?? []) as unknown as Row[]), ...((started.data ?? []) as unknown as Row[]), ...((closed.data ?? []) as unknown as Row[])]
   if (!rows.length) return
   const conn = rpc()
+  // Keeps one game poll quick even under spam; rows not reached are checked next time.
+  let budget = LOADS_PER_CHECK
 
   for (const row of rows) {
+    if (budget <= 0) break
     const open = ['started', 'sent', 'expired', 'failed']
-    const set = async (fields: Record<string, unknown>) => {
+    /** True if the change was saved; false if that signature already confirmed another deposit. */
+    const set = async (fields: Record<string, unknown>): Promise<boolean> => {
       const { error } = await db.from('app_deposits').update(fields).eq('id', row.id).in('status', open)
-      // That signature already confirmed another deposit: this one doesn't get it.
-      if (error?.code === '23505') {
-        await db.from('app_deposits').update({ status: 'failed', note: 'review: transaction_already_used' }).eq('id', row.id).in('status', open)
-      }
+      return error?.code !== '23505'
     }
     try {
       await db.from('app_deposits').update({ last_checked_at: new Date().toISOString() }).eq('id', row.id)
 
-      // The claimed signature first, then everything carrying the reference.
-      const candidates = [...new Set([row.claimed_signature, ...(await referenceSignatures(conn, row.reference))].filter((x): x is string => !!x))]
+      // The claimed signature first, then the reference's transactions OLDEST first: the genuine
+      // payment comes before any copy made after the reference became public.
+      const byReference = (await referenceSignatures(conn, row.reference)).reverse()
+      const candidates = [...new Set([row.claimed_signature, ...byReference].filter((x): x is string => !!x))]
       let missReason = row.claimed_signature ? 'claimed_not_found' : 'never_found'
       let sawPool = false
       let confirmed = false
+      let usedElsewhere = false
       for (const sig of candidates.slice(0, MAX_TX_LOADS)) {
+        if (budget-- <= 0) break
         const tx = await conn.getParsedTransaction(sig, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })
         if (!tx) continue
         const v = judge(row, tx)
         if (v.ok) {
-          await set({ status: 'confirmed', tx_signature: sig, confirmed_at: new Date().toISOString(), note: null })
-          confirmed = true
-          break
+          if (confirmed) {
+            // A second valid payment on the same reference: the coins arrived but only one is credited.
+            await db.from('app_deposits').update({ note: 'review: extra_payment' }).eq('id', row.id)
+            break
+          }
+          if (await set({ status: 'confirmed', tx_signature: sig, confirmed_at: new Date().toISOString(), note: null })) confirmed = true
+          else usedElsewhere = true
+          continue
         }
         missReason = v.why
         sawPool ||= v.reachedPool
       }
       if (confirmed) continue
+      if (usedElsewhere) { missReason = 'transaction_already_used'; sawPool = true }
 
       const age = now - Date.parse(row.created_at)
       const note = sawPool ? `review: ${missReason}` : missReason

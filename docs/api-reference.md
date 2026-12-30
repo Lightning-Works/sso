@@ -567,7 +567,7 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
   - between polls (not between pages), step `since` back a few minutes, because a row can commit slightly late;
   - credit each confirmed reference once.
 
-**Status:** started, sent, confirmed, failed or expired. Only "confirmed" may be credited. A deposit is confirmed when ONE finalized, successful transaction meets all of these:
+**Status:** started, sent, confirmed, failed or expired. Only "confirmed" may be credited, and confirmed is final. Failed and expired are NOT final for 24 hours: a late valid payment can still turn them into confirmed. A deposit is confirmed when ONE finalized, successful transaction meets all of these:
 - it carries the deposit's reference;
 - it includes a TransferChecked where the authority is the deposit's own wallet, the coin is right, the destination is the pool's own account for that coin, and the amount is exact;
 - that pool account's balance went up by exactly the amount.
@@ -577,6 +577,8 @@ A transaction can confirm only one deposit.
 **Checking:**
 - The chain is checked at most every 15 seconds per app.
 - "sent" rows are checked first, then "started" rows, each oldest-checked first.
-- For each deposit, it tries the claimed signature, then up to 3 pages of 100 finalized signatures carrying the reference. Failed transactions are skipped for free, and at most 25 transactions are opened per deposit per check.
+- For each deposit, it tries the claimed signature, then up to 3 pages of 100 finalized signatures carrying the reference, oldest first. Failed transactions are skipped for free. At most 25 transactions are opened per deposit, and 150 in total, per check.
+- A second valid payment on the same reference is noted "review: extra_payment".
+- Sent and started rows are checked until they're closed, however old they are.
 - A started deposit with nothing on chain expires after 30 minutes. A sent one with no match is marked failed after 1 hour.
 - Expired and failed rows are re-checked every 5 minutes for 24 hours. A late valid transaction still confirms them. One where coins reached the pool but didn't match gets a note starting "review:", for an admin to look at.
