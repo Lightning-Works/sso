@@ -68,9 +68,11 @@ export default function Deposit() {
         id = await sendFromGobanqAfter(async () => {
           const r = await prepare()
           got = r
-          return { mint: target.coin.mint, to: target.app.pool, amount, reference: r.reference }
+          return { mint: target.coin.mint, to: target.app.pool, amount, reference: r.reference, from }
         })
         prep = got!
+        // Tell the server which transaction to check; if this report is lost, it still finds it by reference.
+        await post('/api/wallet/deposit', { action: 'sent', id: prep.id, txid: id }).catch(() => {})
       } else {
         prep = await prepare()
         const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, prep.tx)

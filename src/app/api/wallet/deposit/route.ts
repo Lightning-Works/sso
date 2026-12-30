@@ -3,13 +3,14 @@
  * e.g. $LWT into Sphere Hunter for Mana.
  *   { action: 'prepare', app, coin, amount, from, player? } -> { id, reference, tx }  unsigned, for your wallet to sign
  *   { action: 'send', id, signed }                 -> { txid }               broadcast after checks
+ *   { action: 'sent', id, txid }                   -> { ok }                 a wallet that broadcast by itself (GoBanq) reports it; only a claim, checked on chain
  * The pool and coin come from the server's own list (DEPOSIT_APPS), never from the browser.
  */
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { trustedWallets } from '@/lib/wallets/trusted'
-import { DepositError, sendDeposit, startDeposit } from '@/lib/wallets/deposits'
+import { claimSent, DepositError, sendDeposit, startDeposit } from '@/lib/wallets/deposits'
 import { forget, rateLimited } from '@/lib/wallets/appHoldings'
 
 const PLAYER = /^[A-Za-z0-9-]{1,64}$/
@@ -54,6 +55,11 @@ export async function POST(request: Request) {
       const txid = await sendDeposit(db, { userId: user.id, id: body.id, signed: body.signed })
       forget(user.id)
       return NextResponse.json({ txid })
+    }
+    if (body.action === 'sent') {
+      if (typeof body.id !== 'string' || !UUID.test(body.id) || typeof body.txid !== 'string') return NextResponse.json({ error: 'bad_request' }, { status: 400 })
+      await claimSent(db, { userId: user.id, id: body.id, signature: body.txid })
+      return NextResponse.json({ ok: true })
     }
     return NextResponse.json({ error: 'bad_action' }, { status: 400 })
   } catch (e) {

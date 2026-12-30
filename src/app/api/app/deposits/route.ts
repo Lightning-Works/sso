@@ -5,7 +5,7 @@
  *
  * Auth: header X-LW-App-Deposits-Secret; each app has its own (LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER)
  * and can only see its own deposits.
- * Answer: { deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }], more, now }
+ * Answer: { deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }], more }
  *   user = the LW-SSO account id (uuid). amount = whole coins as a decimal string ("12.5").
  *   status: started | sent | confirmed | failed | expired. Only "confirmed" may be credited.
  * Before answering it checks open deposits on chain (finalized only).
@@ -40,14 +40,12 @@ export async function GET(request: Request) {
   const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
   await checkPending(db, app)
 
-  const now = new Date().toISOString()
   const { data, error } = await db.from('app_deposits')
-    .select('reference, user_id, player, coin, amount_units, decimals, tx_signature, status, created_at, confirmed_at, updated_at')
+    .select('reference, user_id, player, coin, amount_units::text, decimals, tx_signature, status, created_at, confirmed_at, updated_at')
     .eq('app', app).gte('updated_at', since.toISOString()).order('updated_at', { ascending: true }).limit(PAGE + 1)
   if (error) return NextResponse.json({ error: 'failed' }, { status: 500 })
   const rows = (data ?? []).slice(0, PAGE)
   return NextResponse.json({
-    now,
     // More rows changed than fit: ask again with since = the last row's updatedAt.
     more: (data ?? []).length > PAGE,
     deposits: rows.map((d) => ({

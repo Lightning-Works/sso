@@ -534,44 +534,49 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 ## Deposits into a game's pool ($LWT into Sphere Hunter)
 
-**What it does:** a player sends a coin from their OWN proven Phantom, Solflare or GoBanq Keys wallet into a game's pool wallet. GoBanq Keys sends the transfer itself, through gbk-send with asset `lw` and the deposit's `reference`; the server then finds it by that reference. The only pools and coins allowed are listed in src/lib/wallets/depositApps.ts. Today that's one: Sphere Hunter, $LWT (Token-2022, 6 decimals), into pool DoFitFVWTjgBu7nwxhmMZ5Af38wLHVTZW4gEAHjskMyK.
+**What it does:** a player sends a coin from their OWN proven Phantom, Solflare or GoBanq Keys wallet into a game's pool wallet. The only pools and coins allowed are listed in src/lib/wallets/depositApps.ts. Today that's one: Sphere Hunter, $LWT (Token-2022, 6 decimals), into pool DoFitFVWTjgBu7nwxhmMZ5Af38wLHVTZW4gEAHjskMyK. That pool's own $LWT account is CSJHgfQKUebZEo6zfBJ32dXGF9on7wCK7rM1ZPGobDLb.
 
 **Reference:** each deposit gets a one-time reference key (Solana Pay style). It's added as a read-only account on the transfer, and it's stored in app_deposits (docs/app-deposits-migration.sql).
 
-**Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N&player=<game player id, optional>. The game opens it in a new tab.
+**Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N&player=<game player id, optional>. The game opens it in a new tab, WITHOUT noopener.
 - `player` must be 1 to 64 characters of letters, digits and dashes. It's stored on the deposit and returned as `player`. The page doesn't show it, so anyone can put any player id in a link. The game server MUST credit a deposit only if its own link table maps `player` to the same LW-SSO `user`, and must otherwise refuse it.
-- Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins.
+- Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins (today https://play.pizote.press). It's only a hint to refresh sooner.
+- GoBanq Keys sends the transfer itself, through gbk-send with asset `lw` and the deposit's `reference`. Before it sends, the page checks that the open Keys wallet is the one chosen. Then it reports the txid with the "sent" action.
+- The GoBanq option only appears when NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN is set. Don't set it until the Keys build at that address supports `reference` in gbk-send (gobanq-keys 4be47be or later).
 
 **Signed in:** POST /api/wallet/deposit.
-- `prepare` with `{ app, coin, amount, from }` returns `{ id, reference, tx }`.
-- `send` with `{ id, signed }` returns `{ txid }`.
-- The server rebuilds nothing from the browser. Before it broadcasts, it checks:
+- `prepare` with `{ app, coin, amount, from, player? }` returns `{ id, reference, tx }`.
+- `send` with `{ id, signed }` returns `{ txid }`. Before it broadcasts, the server checks:
   - every signature is valid;
   - the source wallet pays the fee;
   - there's exactly one TransferChecked, for exactly this amount of this coin, to the pool, carrying this reference;
   - nothing else in the transaction can move coins.
+- `sent` with `{ id, txid }` returns `{ ok }`. A wallet that broadcast by itself uses it. It's only a claim: it's stored as claimed_signature, checked exactly like everything else, and never blocks another deposit.
 
 **Server-to-server:** GET /api/app/deposits?app=sphere-hunter&since=<ISO time>.
 - Header: X-LW-App-Deposits-Secret, with the value of LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER.
-- Returns `{ now, more, deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }] }`:
+- Returns `{ more, deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }] }`:
   - `user` is the LW-SSO account id (a uuid);
-  - `amount` is in whole coins, as a decimal string, and `amountUnits` is the same amount in the coin's smallest units, as a whole-number string;
-  - rows come back if they changed since `since`, at most 500 at a time;
-  - when `more` is true, ask again with `since` set to the last row's `updatedAt`;
-  - `updatedAt` comes from the database's own clock, but a row can still commit slightly late, so step your cursor back a few minutes and credit each reference once.
+  - `amount` is in whole coins, as a decimal string;
+  - `amountUnits` is the same amount in the coin's smallest units, as a whole-number string;
+  - `signature` is set only once a deposit is confirmed.
+- Paging:
+  - rows come back if they changed since `since`, oldest change first, at most 500 at a time;
+  - when `more` is true, ask again with `since` set to exactly the last row's `updatedAt`;
+  - `updatedAt` comes from the database's clock and moves only when status, signature, note or confirmed time change;
+  - between polls (not between pages), step `since` back a few minutes, because a row can commit slightly late;
+  - credit each confirmed reference once.
 
-**Status:** started, sent, confirmed, failed or expired. "confirmed" means all of these hold:
-- the transaction is FINALIZED and didn't fail;
-- it carries the reference;
-- the pool's balance of that coin went up by exactly the amount.
-
-- the transaction includes a TransferChecked where the authority is the deposit's own wallet, the coin is right, the destination is the pool's own account for that coin, and the amount is exact;
+**Status:** started, sent, confirmed, failed or expired. Only "confirmed" may be credited. A deposit is confirmed when ONE finalized, successful transaction meets all of these:
+- it carries the deposit's reference;
+- it includes a TransferChecked where the authority is the deposit's own wallet, the coin is right, the destination is the pool's own account for that coin, and the amount is exact;
 - that pool account's balance went up by exactly the amount.
 
-A transaction can confirm only one deposit, and the game credits each confirmed reference once.
+A transaction can confirm only one deposit.
 
-How the checking works:
+**Checking:**
 - The chain is checked at most every 15 seconds per app.
-- "sent" rows are checked before "started" ones, and each group is checked oldest-checked first, so abandoned deposits can't hold up real ones.
-- A started deposit with nothing on chain expires after 30 minutes. A sent one that never finalizes fails after 24 hours.
-- A row where coins reached the pool but didn't match gets a note starting "review:", for an admin to look at.
+- "sent" rows are checked first, then "started" rows, each oldest-checked first.
+- For each deposit, it tries the claimed signature, then up to 3 pages of 100 finalized signatures carrying the reference. Failed transactions are skipped for free, and at most 25 transactions are opened per deposit per check.
+- A started deposit with nothing on chain expires after 30 minutes. A sent one with no match is marked failed after 1 hour.
+- Expired and failed rows are re-checked every 5 minutes for 24 hours. A late valid transaction still confirms them. One where coins reached the pool but didn't match gets a note starting "review:", for an admin to look at.

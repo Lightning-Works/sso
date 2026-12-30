@@ -86,7 +86,7 @@ export const GOBANQ_ASSETS: Record<string, string> = {
   Z7VPiaavgGe73ab7S9C6uEhT24WB8zGSXCL644p3HN7: 'lw',
 }
 
-interface GobanqSend { mint: string | null; to: string; amount: string; reference?: string }
+interface GobanqSend { mint: string | null; to: string; amount: string; reference?: string; from?: string }
 
 /** Call straight from a click. The wallet builds, shows and signs the transfer itself. */
 export async function sendFromGobanq(p: GobanqSend): Promise<string> {
@@ -102,6 +102,11 @@ export async function sendFromGobanqAfter(details: () => Promise<GobanqSend>): P
   const s = openGobanq()
   try {
     const [p] = await Promise.all([details(), s.ready])
+    if (p.from) {
+      // Coins sent from a different GoBanq wallet than the one chosen would never be matched.
+      const { addresses } = await s.ask<{ addresses: { solana?: string } }>('gbk-addresses', { chain: 'solana' })
+      if (addresses?.solana !== p.from) throw new Error('This GoBanq wallet is not the one you picked. Open the right one and try again.')
+    }
     const asset = GOBANQ_ASSETS[p.mint ?? 'sol']
     if (!asset) throw new Error("Your GoBanq wallet can't send this coin yet.")
     const { txid } = await s.ask<{ txid: string }>('gbk-send', {

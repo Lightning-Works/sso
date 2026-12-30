@@ -37,3 +37,22 @@ revoke all on function public.app_deposits_touch() from public, anon, authentica
 drop trigger if exists app_deposits_touch on public.app_deposits;
 create trigger app_deposits_touch before insert or update on public.app_deposits
   for each row execute function public.app_deposits_touch();
+-- Re-audit fixes (2026-Dec-30): a signature the browser reports is only a CLAIM (not unique, checked
+-- like any other); tx_signature is set only on confirm. updated_at moves only when what the game
+-- reads changes, never for routine checks.
+alter table public.app_deposits add column if not exists claimed_signature text check (claimed_signature is null or claimed_signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,90}$');
+create index if not exists app_deposits_recheck on public.app_deposits (app, status, last_checked_at nulls first) where status in ('expired', 'failed');
+create or replace function public.app_deposits_touch() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT'
+     or new.status is distinct from old.status
+     or new.tx_signature is distinct from old.tx_signature
+     or new.note is distinct from old.note
+     or new.confirmed_at is distinct from old.confirmed_at then
+    new.updated_at := now();
+  else
+    new.updated_at := old.updated_at;
+  end if;
+  return new;
+end $$;
+revoke all on function public.app_deposits_touch() from public, anon, authenticated;

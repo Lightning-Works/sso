@@ -112,8 +112,11 @@ export async function startDeposit(db: SupabaseClient, p: { userId: string; app:
 
 interface Row {
   id: string; app: string; user_id: string; coin: string; mint: string; pool: string; amount_units: string; decimals: number
-  reference: string; from_address: string; tx_signature: string | null; status: string; created_at: string
+  reference: string; from_address: string; tx_signature: string | null; claimed_signature: string | null; status: string; created_at: string
 }
+/** Every column, with the amount as exact text. */
+const ROW = 'id, app, user_id, coin, mint, pool, amount_units::text, decimals, reference, from_address, tx_signature, claimed_signature, status, created_at'
+const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/
 
 /**
  * Broadcasts the signed deposit, but only if it is exactly what we built for this deposit: every
@@ -121,7 +124,7 @@ interface Row {
  * to the pool, carrying this reference, and nothing else that can move coins.
  */
 export async function sendDeposit(db: SupabaseClient, p: { userId: string; id: string; signed: string }): Promise<string> {
-  const { data: row } = await db.from('app_deposits').select('*').eq('id', p.id).eq('user_id', p.userId).maybeSingle<Row>()
+  const { data: row } = await db.from('app_deposits').select(ROW).eq('id', p.id).eq('user_id', p.userId).maybeSingle<Row>()
   if (!row || row.status !== 'started') throw new DepositError('not_open')
 
   const tx = Transaction.from(Buffer.from(p.signed, 'base64'))
@@ -152,9 +155,20 @@ export async function sendDeposit(db: SupabaseClient, p: { userId: string; id: s
   if (transfers !== 1) throw new DepositError('not_a_deposit')
 
   const signature = await rpc().sendRawTransaction(tx.serialize(), { skipPreflight: false })
-  await db.from('app_deposits').update({ status: 'sent', tx_signature: signature })
+  await db.from('app_deposits').update({ status: 'sent', claimed_signature: signature })
     .eq('id', row.id).eq('status', 'started')
   return signature
+}
+
+/**
+ * A wallet that broadcasts by itself (GoBanq Keys) reports its transaction id here. It is only a
+ * claim: it is checked exactly like everything else and never blocks another deposit.
+ */
+export async function claimSent(db: SupabaseClient, p: { userId: string; id: string; signature: string }): Promise<void> {
+  if (!SIGNATURE.test(p.signature)) throw new DepositError('bad_request')
+  const { data: row } = await db.from('app_deposits').select('id, status, created_at').eq('id', p.id).eq('user_id', p.userId).maybeSingle()
+  if (!row || !['started', 'expired'].includes(row.status) || Date.now() - Date.parse(row.created_at) > SENT_EXPIRE_MS) throw new DepositError('not_open')
+  await db.from('app_deposits').update({ status: 'sent', claimed_signature: p.signature }).eq('id', p.id).in('status', ['started', 'expired'])
 }
 
 /**
@@ -173,9 +187,17 @@ const lastCheck = new Map<string, number>()
 const CHECK_EVERY_MS = 15_000
 /** A started deposit with nothing on chain by now is given up (a wallet popup left open longest). */
 const STARTED_EXPIRE_MS = 30 * 60_000
-/** A sent deposit that never finalized is given up after this long. */
+/** A sent deposit that never finalized is marked failed after this long (still re-checked after). */
+const SENT_FAIL_MS = 60 * 60_000
+/** How long any deposit is watched at all, and how long a wallet may report that it sent one. */
 const SENT_EXPIRE_MS = 24 * 3600_000
 const PER_CHECK = 20
+/** Given-up rows are looked at again this often, for 24 hours, in case coins arrived late. */
+const RECHECK_CLOSED_MS = 5 * 60_000
+/** Reference lookups read up to this many pages of 100 signatures (failed ones cost nothing). */
+const REFERENCE_PAGES = 3
+/** At most this many transactions are opened per deposit per check. */
+const MAX_TX_LOADS = 25
 
 type Verdict = { ok: true } | { ok: false; reachedPool: boolean; why: string }
 
@@ -201,56 +223,58 @@ function judge(row: Row, tx: ParsedTransactionWithMeta): Verdict {
   return transfer ? { ok: true } : { ok: false, reachedPool, why: 'transfer_mismatch' }
 }
 
+/** Finalized, successful signatures carrying a reference, newest first, a few pages deep. */
+async function referenceSignatures(conn: ReturnType<typeof rpc>, reference: string): Promise<string[]> {
+  const out: string[] = []
+  let before: string | undefined
+  for (let page = 0; page < REFERENCE_PAGES; page++) {
+    const batch = await conn.getSignaturesForAddress(new PublicKey(reference), { limit: 100, before }, 'finalized')
+    for (const s of batch) if (!s.err) out.push(s.signature)
+    if (batch.length < 100) break
+    before = batch[batch.length - 1].signature
+  }
+  return out
+}
+
 export async function checkPending(db: SupabaseClient, app: string): Promise<void> {
   if (Date.now() - (lastCheck.get(app) ?? 0) < CHECK_EVERY_MS) return
   lastCheck.set(app, Date.now())
-  const recentlyChecked = new Date(Date.now() - CHECK_EVERY_MS).toISOString()
-  const pick = (status: string) => db.from('app_deposits').select('*').eq('app', app).eq('status', status)
-    .or(`last_checked_at.is.null,last_checked_at.lt.${recentlyChecked}`)
-    .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(PER_CHECK)
-  const [sent, started] = await Promise.all([pick('sent'), pick('started')])
-  const rows = [...((sent.data ?? []) as Row[]), ...((started.data ?? []) as Row[])]
+  const now = Date.now()
+  const pick = (statuses: string[], gap: number, limit: number) => db.from('app_deposits').select(ROW).eq('app', app).in('status', statuses)
+    .gte('created_at', new Date(now - SENT_EXPIRE_MS).toISOString())
+    .or(`last_checked_at.is.null,last_checked_at.lt.${new Date(now - gap).toISOString()}`)
+    .order('last_checked_at', { ascending: true, nullsFirst: true }).limit(limit)
+  // Sent first, then started, then (less often) given-up rows in case their coins arrived late.
+  const [sent, started, closed] = await Promise.all([
+    pick(['sent'], CHECK_EVERY_MS, PER_CHECK), pick(['started'], CHECK_EVERY_MS, PER_CHECK), pick(['expired', 'failed'], RECHECK_CLOSED_MS, PER_CHECK / 2),
+  ])
+  const rows = [...((sent.data ?? []) as unknown as Row[]), ...((started.data ?? []) as unknown as Row[]), ...((closed.data ?? []) as unknown as Row[])]
   if (!rows.length) return
   const conn = rpc()
-  const now = Date.now()
 
   for (const row of rows) {
+    const open = ['started', 'sent', 'expired', 'failed']
     const set = async (fields: Record<string, unknown>) => {
-      const { error } = await db.from('app_deposits').update(fields).eq('id', row.id).in('status', ['started', 'sent'])
+      const { error } = await db.from('app_deposits').update(fields).eq('id', row.id).in('status', open)
       // That signature already confirmed another deposit: this one doesn't get it.
       if (error?.code === '23505') {
-        await db.from('app_deposits').update({ status: 'failed', note: 'review: transaction_already_used' })
-          .eq('id', row.id).in('status', ['started', 'sent'])
+        await db.from('app_deposits').update({ status: 'failed', note: 'review: transaction_already_used' }).eq('id', row.id).in('status', open)
       }
     }
     try {
       await db.from('app_deposits').update({ last_checked_at: new Date().toISOString() }).eq('id', row.id)
-      const load = (sig: string) => conn.getParsedTransaction(sig, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })
 
-      // 1. The signature we broadcast ourselves.
-      let missReason = 'never_found'
+      // The claimed signature first, then everything carrying the reference.
+      const candidates = [...new Set([row.claimed_signature, ...(await referenceSignatures(conn, row.reference))].filter((x): x is string => !!x))]
+      let missReason = row.claimed_signature ? 'claimed_not_found' : 'never_found'
       let sawPool = false
-      if (row.tx_signature) {
-        const tx = await load(row.tx_signature)
-        if (tx) {
-          const v = judge(row, tx)
-          if (v.ok) { await set({ status: 'confirmed', confirmed_at: new Date().toISOString() }); continue }
-          if (v.why === 'transaction_failed') { await set({ status: 'failed', note: v.why }); continue }
-          missReason = v.why
-          sawPool ||= v.reachedPool
-        }
-      }
-
-      // 2. Anything carrying the reference (GoBanq sends, lost saves, re-sent transactions).
-      const found = await conn.getSignaturesForAddress(new PublicKey(row.reference), { limit: 10 }, 'finalized')
       let confirmed = false
-      for (const s of found) {
-        if (s.err || s.signature === row.tx_signature) continue
-        const tx = await load(s.signature)
+      for (const sig of candidates.slice(0, MAX_TX_LOADS)) {
+        const tx = await conn.getParsedTransaction(sig, { commitment: 'finalized', maxSupportedTransactionVersion: 0 })
         if (!tx) continue
         const v = judge(row, tx)
         if (v.ok) {
-          await set({ status: 'confirmed', tx_signature: s.signature, confirmed_at: new Date().toISOString() })
+          await set({ status: 'confirmed', tx_signature: sig, confirmed_at: new Date().toISOString(), note: null })
           confirmed = true
           break
         }
@@ -260,10 +284,11 @@ export async function checkPending(db: SupabaseClient, app: string): Promise<voi
       if (confirmed) continue
 
       const age = now - Date.parse(row.created_at)
-      const limit = row.status === 'sent' ? SENT_EXPIRE_MS : STARTED_EXPIRE_MS
-      if (age > limit) {
-        await set({ status: row.status === 'sent' ? 'failed' : 'expired', note: sawPool ? `review: ${missReason}` : missReason })
-      }
+      const note = sawPool ? `review: ${missReason}` : missReason
+      if (row.status === 'started' && age > STARTED_EXPIRE_MS) await set({ status: 'expired', note })
+      else if (row.status === 'sent' && age > SENT_FAIL_MS) await set({ status: 'failed', note })
+      // A closed row whose coins showed up but don't match: flag it once.
+      else if ((row.status === 'expired' || row.status === 'failed') && sawPool) await set({ note })
     } catch (e) {
       console.error('deposit check failed:', row.id, e instanceof Error ? e.message : e)
     }
