@@ -539,7 +539,7 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 **Reference:** each deposit gets a one-time reference key (Solana Pay style). It's added as a read-only account on the transfer, and it's stored in app_deposits (docs/app-deposits-migration.sql).
 
 **Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N&player=<game player id, optional>. The game opens it in a new tab.
-- `player` must be 1 to 64 characters of letters, digits and dashes. It's stored on the deposit and returned as `player`, so the game can refuse a deposit whose player isn't linked to that LW user.
+- `player` must be 1 to 64 characters of letters, digits and dashes. It's stored on the deposit and returned as `player`. The page doesn't show it, so anyone can put any player id in a link. The game server MUST credit a deposit only if its own link table maps `player` to the same LW-SSO `user`, and must otherwise refuse it.
 - Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins.
 
 **Signed in:** POST /api/wallet/deposit.
@@ -553,14 +553,25 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 **Server-to-server:** GET /api/app/deposits?app=sphere-hunter&since=<ISO time>.
 - Header: X-LW-App-Deposits-Secret, with the value of LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER.
-- Returns `{ now, deposits: [{ reference, user, player, coin, amount, signature, status, createdAt, confirmedAt, updatedAt }] }`:
+- Returns `{ now, more, deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }] }`:
   - `user` is the LW-SSO account id (a uuid);
-  - `amount` is in whole coins, as a decimal string;
-  - rows come back if they changed since `since`.
+  - `amount` is in whole coins, as a decimal string, and `amountUnits` is the same amount in the coin's smallest units, as a whole-number string;
+  - rows come back if they changed since `since`, at most 500 at a time;
+  - when `more` is true, ask again with `since` set to the last row's `updatedAt`;
+  - `updatedAt` comes from the database's own clock, but a row can still commit slightly late, so step your cursor back a few minutes and credit each reference once.
 
 **Status:** started, sent, confirmed, failed or expired. "confirmed" means all of these hold:
 - the transaction is FINALIZED and didn't fail;
 - it carries the reference;
 - the pool's balance of that coin went up by exactly the amount.
 
-A transaction can confirm only one deposit, and the game credits each confirmed reference once. The chain is checked at most every 15 seconds per app.
+- the transaction includes a TransferChecked where the authority is the deposit's own wallet, the coin is right, the destination is the pool's own account for that coin, and the amount is exact;
+- that pool account's balance went up by exactly the amount.
+
+A transaction can confirm only one deposit, and the game credits each confirmed reference once.
+
+How the checking works:
+- The chain is checked at most every 15 seconds per app.
+- "sent" rows are checked before "started" ones, and each group is checked oldest-checked first, so abandoned deposits can't hold up real ones.
+- A started deposit with nothing on chain expires after 30 minutes. A sent one that never finalizes fails after 24 hours.
+- A row where coins reached the pool but didn't match gets a note starting "review:", for an admin to look at.

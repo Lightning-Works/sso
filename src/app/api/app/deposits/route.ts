@@ -5,7 +5,7 @@
  *
  * Auth: header X-LW-App-Deposits-Secret; each app has its own (LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER)
  * and can only see its own deposits.
- * Answer: { deposits: [{ reference, user, player, coin, amount, signature, status, createdAt, confirmedAt, updatedAt }], now }
+ * Answer: { deposits: [{ reference, user, player, coin, amount, amountUnits, signature, status, createdAt, confirmedAt, updatedAt }], more, now }
  *   user = the LW-SSO account id (uuid). amount = whole coins as a decimal string ("12.5").
  *   status: started | sent | confirmed | failed | expired. Only "confirmed" may be credited.
  * Before answering it checks open deposits on chain (finalized only).
@@ -22,6 +22,8 @@ function secretOk(app: string, got: string): boolean {
   if (!expected || !got) return false
   return timingSafeEqual(createHash('sha256').update(got).digest(), createHash('sha256').update(expected).digest())
 }
+
+const PAGE = 500
 
 export const maxDuration = 60
 
@@ -41,12 +43,15 @@ export async function GET(request: Request) {
   const now = new Date().toISOString()
   const { data, error } = await db.from('app_deposits')
     .select('reference, user_id, player, coin, amount_units, decimals, tx_signature, status, created_at, confirmed_at, updated_at')
-    .eq('app', app).gte('updated_at', since.toISOString()).order('updated_at', { ascending: true }).limit(500)
+    .eq('app', app).gte('updated_at', since.toISOString()).order('updated_at', { ascending: true }).limit(PAGE + 1)
   if (error) return NextResponse.json({ error: 'failed' }, { status: 500 })
+  const rows = (data ?? []).slice(0, PAGE)
   return NextResponse.json({
     now,
-    deposits: (data ?? []).map((d) => ({
-      reference: d.reference, user: d.user_id, player: d.player, coin: d.coin, amount: fromBaseUnits(String(d.amount_units), d.decimals),
+    // More rows changed than fit: ask again with since = the last row's updatedAt.
+    more: (data ?? []).length > PAGE,
+    deposits: rows.map((d) => ({
+      reference: d.reference, user: d.user_id, player: d.player, coin: d.coin, amount: fromBaseUnits(String(d.amount_units), d.decimals), amountUnits: String(d.amount_units),
       signature: d.tx_signature, status: d.status, createdAt: d.created_at, confirmedAt: d.confirmed_at, updatedAt: d.updated_at,
     })),
   })

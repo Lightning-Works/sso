@@ -25,3 +25,15 @@ create index if not exists app_deposits_user_created on public.app_deposits (use
 alter table public.app_deposits enable row level security;
 revoke all on public.app_deposits from anon, authenticated;
 alter table public.app_deposits add column if not exists player text check (player is null or player ~ '^[A-Za-z0-9-]{1,64}$');
+-- Audit fixes (2026-Dec-30): rotate checks by last-checked time; updated_at always from the database clock.
+alter table public.app_deposits add column if not exists last_checked_at timestamptz;
+create index if not exists app_deposits_check_order on public.app_deposits (app, status, last_checked_at nulls first) where status in ('started', 'sent');
+create or replace function public.app_deposits_touch() returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+revoke all on function public.app_deposits_touch() from public, anon, authenticated;
+drop trigger if exists app_deposits_touch on public.app_deposits;
+create trigger app_deposits_touch before insert or update on public.app_deposits
+  for each row execute function public.app_deposits_touch();
