@@ -68,8 +68,9 @@ export async function mirroredPortalsOwnedBy(addresses: string[], contractId: nu
   if (mine.size === 0) return []
   const rows: PortalRow[] = []
   for (const destination of DESTINATIONS) {
-    const network = vaultFor(destination.id)?.network
-    if (!network || (network !== 'mainnet' && !test)) continue
+    const vault = vaultFor(destination.id)
+    if (!vault || (vault.network !== 'mainnet' && !test)) continue
+    const { network } = vault
     for (const { item, owner } of await allHeld(destination.id)) {
       if (!mine.has(owner)) continue
       rows.push({
@@ -80,11 +81,10 @@ export async function mirroredPortalsOwnedBy(addresses: string[], contractId: nu
         description: null,
         image_url: `${nftUrl(destination.id, network, item.number)}/image`,
         animation_url: null,
-        attributes: [
-          { trait_type: 'Tier', value: item.tier },
-          { trait_type: 'Chain', value: network === 'mainnet' ? destination.name : `${destination.name} test network` },
-        ],
+        attributes: [{ trait_type: 'Tier', value: item.tier }],
         owner,
+        chain: network === 'mainnet' ? destination.name : `${destination.name} test network`,
+        link: vault.link(item),
       })
     }
   }

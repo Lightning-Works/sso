@@ -46,6 +46,9 @@ export interface PortalRow {
   animation_url: string | null
   attributes: { trait_type: string; value: string }[]
   owner: string
+  /** Mirrors only: where it is and where to see it, when that isn't the collection's own chain. */
+  chain?: string
+  link?: string
 }
 
 /** The Portals these wallets hold, in the shape the LightningWorks Wallet uses for every NFT. */

@@ -28,6 +28,8 @@ interface LwNft {
   image_url: string | null
   animation_url: string | null
   attributes: { trait_type?: string; value?: unknown }[]
+  chain?: string // a mirrored Portal: not on the collection's own chain
+  link?: string
 }
 
 function normalizeImageUrl(url: string | null): string | null {
@@ -61,17 +63,19 @@ function lwToNftItems(nfts: LwNft[], contract: LwContract): NftItem[] {
   return nfts.map(nft => {
     const tier = getTier(nft.attributes)
     return {
-      id: `${contract.contract_address}-${nft.token_id}`,
+      // A mirror has the same number as its original, so it goes by its own id, and has no contract here to lend or read from.
+      id: nft.chain ? nft.id : `${contract.contract_address}-${nft.token_id}`,
       name: `Mint# ${nft.token_id}`,
       imageUrl: normalizeImageUrl(nft.image_url),
       videoUrl: nft.animation_url && isVideoUrl(nft.animation_url) ? normalizeImageUrl(nft.animation_url) : undefined,
       animationUrl: nft.animation_url || undefined,
       collection: contract.collection_name,
       description: nft.description,
-      chain: contract.chain,
+      chain: nft.chain || contract.chain,
+      externalUrl: nft.link,
       rarity: tier || undefined,
       tokenType: contract.token_type,
-      contractAddress: contract.contract_address,
+      contractAddress: nft.chain ? undefined : contract.contract_address,
       tokenId: nft.token_id,
       attributes: nft.attributes
         .filter(a => a.trait_type)
