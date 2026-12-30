@@ -5,10 +5,9 @@
  * verified Solana wallets. Every move is approved and signed in the source wallet itself.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Transaction } from '@solana/web3.js'
-import { PhantomWalletAdapter, SolflareWalletAdapter } from '@solana/wallet-adapter-wallets'
 import { shortenAddress } from '@/lib/wallets/types'
 import { GOBANQ_ASSETS, GOBANQ_ORIGIN, sendFromGobanq } from '@/lib/wallets/gobanq'
+import { post, signInBrowserWallet } from '@/lib/wallets/browserSign'
 
 interface Token { mint: string; symbol: string; name: string; amount: number }
 interface Wallet { chain: string; kind: string; address: string; game: boolean; sol?: number; tokens?: Token[]; error?: string }
@@ -24,27 +23,7 @@ const label = (w: Wallet) => (
   </span>
 )
 const SOL_FEE_RESERVE = 0.003
-const toBase64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
-const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 6 })
-
-async function signInBrowserWallet(kind: string, from: string, unsigned: string): Promise<string> {
-  const adapter = kind === 'solflare' ? new SolflareWalletAdapter() : new PhantomWalletAdapter()
-  if (adapter.readyState !== 'Installed' && adapter.readyState !== 'Loadable') throw new Error(`${NAMES[kind]} isn't installed in this browser.`)
-  await adapter.connect()
-  if (adapter.publicKey?.toBase58() !== from) {
-    throw new Error(`Switch ${NAMES[kind]} to ${shortenAddress(from)} and try again.`)
-  }
-  const signed = await adapter.signTransaction(Transaction.from(fromBase64(unsigned)))
-  return toBase64(signed.serialize())
-}
-
-async function post(url: string, body: object) {
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Something went wrong.')
-  return data
-}
 
 export default function MoveToGameWallet() {
   const [wallets, setWallets] = useState<Wallet[] | null>(null)
@@ -103,7 +82,7 @@ export default function MoveToGameWallet() {
         id = await sendFromGobanq({ mint: coin, to: game.address, amount })
       } else {
         const { tx } = await post('/api/wallet/move', { action: 'prepare', from: source.address, mint: coin, amount })
-        const signed = await signInBrowserWallet(source.kind, source.address, tx)
+        const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, tx)
         ;({ txid: id } = await post('/api/wallet/move', { action: 'send', from: source.address, signed }))
       }
       setTxid(id)

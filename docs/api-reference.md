@@ -531,3 +531,35 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 **Rules:**
 - An app can't replace an existing wallet. Only the website can, after a sign-in in the last 10 minutes.
 - The database allows one LightningWorks wallet per account, and one owner per Solana address (docs/lw-wallet-migration.sql).
+
+## Deposits into a game's pool ($LWT into Sphere Hunter)
+
+**What it does:** a player sends a coin from their OWN proven Phantom or Solflare wallet into a game's pool wallet. The only pools and coins allowed are listed in src/lib/wallets/depositApps.ts. Today that's one: Sphere Hunter, $LWT (Token-2022, 6 decimals), into pool DoFitFVWTjgBu7nwxhmMZ5Af38wLHVTZW4gEAHjskMyK.
+
+**Reference:** each deposit gets a one-time reference key (Solana Pay style). It's added as a read-only account on the transfer, and it's stored in app_deposits (docs/app-deposits-migration.sql).
+
+**Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N. The game opens it in a new tab.
+- Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins.
+
+**Signed in:** POST /api/wallet/deposit.
+- `prepare` with `{ app, coin, amount, from }` returns `{ id, reference, tx }`.
+- `send` with `{ id, signed }` returns `{ txid }`.
+- The server rebuilds nothing from the browser. Before it broadcasts, it checks:
+  - every signature is valid;
+  - the source wallet pays the fee;
+  - there's exactly one TransferChecked, for exactly this amount of this coin, to the pool, carrying this reference;
+  - nothing else in the transaction can move coins.
+
+**Server-to-server:** GET /api/app/deposits?app=sphere-hunter&since=<ISO time>.
+- Header: X-LW-App-Deposits-Secret, with the value of LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER.
+- Returns `{ now, deposits: [{ reference, user, coin, amount, signature, status, createdAt, confirmedAt, updatedAt }] }`:
+  - `user` is the LW-SSO account id (a uuid);
+  - `amount` is in whole coins, as a decimal string;
+  - rows come back if they changed since `since`.
+
+**Status:** started, sent, confirmed, failed or expired. "confirmed" means all of these hold:
+- the transaction is FINALIZED and didn't fail;
+- it carries the reference;
+- the pool's balance of that coin went up by exactly the amount.
+
+A transaction can confirm only one deposit, and the game credits each confirmed reference once. The chain is checked at most every 15 seconds per app.
