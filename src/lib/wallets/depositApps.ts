@@ -15,7 +15,7 @@ export const DEPOSIT_APPS: Record<string, DepositApp> = {
       lwt: { symbol: 'LWT', mint: 'Z7VPiaavgGe73ab7S9C6uEhT24WB8zGSXCL644p3HN7', decimals: 6, program: TOKEN_2022, maxWhole: 1_000_000 },
     },
     // Pages allowed to hear "a deposit was started" from the deposit tab.
-    returnOrigins: [],
+    returnOrigins: ['https://play.pizote.press'],
   },
 }
 
