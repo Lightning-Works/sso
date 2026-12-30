@@ -1,7 +1,7 @@
 /**
  * POST /api/wallet/deposit — send a coin from one of your proven wallets into an app's pool,
  * e.g. $LWT into Sphere Hunter for Mana.
- *   { action: 'prepare', app, coin, amount, from } -> { id, reference, tx }  unsigned, for your wallet to sign
+ *   { action: 'prepare', app, coin, amount, from, player? } -> { id, reference, tx }  unsigned, for your wallet to sign
  *   { action: 'send', id, signed }                 -> { txid }               broadcast after checks
  * The pool and coin come from the server's own list (DEPOSIT_APPS), never from the browser.
  */
@@ -12,6 +12,7 @@ import { trustedWallets } from '@/lib/wallets/trusted'
 import { DepositError, sendDeposit, startDeposit } from '@/lib/wallets/deposits'
 import { forget, rateLimited } from '@/lib/wallets/appHoldings'
 
+const PLAYER = /^[A-Za-z0-9-]{1,64}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MESSAGES: Record<string, string> = {
   bad_amount: 'Enter an amount above 0.',
@@ -35,14 +36,16 @@ export async function POST(request: Request) {
   try {
     if (body.action === 'prepare') {
       const { app, coin, amount, from } = body
-      if (typeof app !== 'string' || typeof coin !== 'string' || typeof amount !== 'string' || typeof from !== 'string') {
+      const player = body.player == null || body.player === '' ? null : body.player
+      if (typeof app !== 'string' || typeof coin !== 'string' || typeof amount !== 'string' || typeof from !== 'string'
+        || (player !== null && (typeof player !== 'string' || !PLAYER.test(player)))) {
         return NextResponse.json({ error: 'bad_request' }, { status: 400 })
       }
       const proven = await trustedWallets(db, user.id, 'solana')
       if (!proven.some((w) => w.wallet_address === from)) {
         return NextResponse.json({ error: 'Pick one of your verified wallets to send from.' }, { status: 400 })
       }
-      return NextResponse.json(await startDeposit(db, { userId: user.id, app, coin, amount, from }))
+      return NextResponse.json(await startDeposit(db, { userId: user.id, app, coin, amount, from, player: player as string | null }))
     }
     if (body.action === 'send') {
       if (typeof body.id !== 'string' || !UUID.test(body.id) || typeof body.signed !== 'string' || body.signed.length > 4000) {

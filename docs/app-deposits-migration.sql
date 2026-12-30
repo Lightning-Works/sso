@@ -24,3 +24,4 @@ create index if not exists app_deposits_pending on public.app_deposits (status, 
 create index if not exists app_deposits_user_created on public.app_deposits (user_id, created_at);
 alter table public.app_deposits enable row level security;
 revoke all on public.app_deposits from anon, authenticated;
+alter table public.app_deposits add column if not exists player text check (player is null or player ~ '^[A-Za-z0-9-]{1,64}$');

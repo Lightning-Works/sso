@@ -43,7 +43,7 @@ export function fromBaseUnits(units: string, decimals: number): string {
 export class DepositError extends Error {}
 
 /** Records a new deposit and returns the unsigned transfer (base64) for the person's wallet to sign. */
-export async function startDeposit(db: SupabaseClient, p: { userId: string; app: string; coin: string; amount: string; from: string }) {
+export async function startDeposit(db: SupabaseClient, p: { userId: string; app: string; coin: string; amount: string; from: string; player: string | null }) {
   const target = depositTarget(p.app, p.coin)
   if (!target) throw new DepositError('bad_target')
   const { coin, app } = target
@@ -99,7 +99,7 @@ export async function startDeposit(db: SupabaseClient, p: { userId: string; app:
 
   const { data, error } = await db.from('app_deposits').insert({
     app: p.app, user_id: p.userId, coin: p.coin, mint: coin.mint, pool: app.pool, amount_units: units.toString(),
-    decimals: coin.decimals, reference: reference.toBase58(), from_address: p.from,
+    decimals: coin.decimals, reference: reference.toBase58(), from_address: p.from, player: p.player,
   }).select('id').single()
   if (error || !data) throw new DepositError('failed')
   return { id: data.id as string, reference: reference.toBase58(), tx: tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64') }

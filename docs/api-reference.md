@@ -538,7 +538,8 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 **Reference:** each deposit gets a one-time reference key (Solana Pay style). It's added as a read-only account on the transfer, and it's stored in app_deposits (docs/app-deposits-migration.sql).
 
-**Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N. The game opens it in a new tab.
+**Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N&player=<game player id, optional>. The game opens it in a new tab.
+- `player` must be 1 to 64 characters of letters, digits and dashes. It's stored on the deposit and returned as `player`, so the game can refuse a deposit whose player isn't linked to that LW user.
 - Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins.
 
 **Signed in:** POST /api/wallet/deposit.
@@ -552,7 +553,7 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 **Server-to-server:** GET /api/app/deposits?app=sphere-hunter&since=<ISO time>.
 - Header: X-LW-App-Deposits-Secret, with the value of LW_APP_DEPOSITS_SECRET_SPHERE_HUNTER.
-- Returns `{ now, deposits: [{ reference, user, coin, amount, signature, status, createdAt, confirmedAt, updatedAt }] }`:
+- Returns `{ now, deposits: [{ reference, user, player, coin, amount, signature, status, createdAt, confirmedAt, updatedAt }] }`:
   - `user` is the LW-SSO account id (a uuid);
   - `amount` is in whole coins, as a decimal string;
   - rows come back if they changed since `since`.

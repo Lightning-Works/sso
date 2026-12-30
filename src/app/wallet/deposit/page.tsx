@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N — send a coin from one of your verified
+ * /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N[&player=<game player id>] — send a coin from one of your verified
  * wallets into a game's pool (e.g. $LWT for Sphere Hunter Mana). The game opens this in a new tab;
  * once sent, the tab tells the game (allowed origins only) and the game's server credits it after
  * the network finalizes it. Approved and signed in the person's own wallet.
@@ -18,6 +18,7 @@ const NAMES: Record<string, string> = { phantom: 'Phantom', solflare: 'Solflare'
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 6 })
 
 export default function Deposit() {
+  const [player, setPlayer] = useState<string | null>(null)
   const [target, setTarget] = useState<{ key: string; coinKey: string; app: DepositApp; coin: DepositCoin } | null | undefined>(undefined)
   const [amount, setAmount] = useState('')
   const [wallets, setWallets] = useState<Wallet[] | null>(null)
@@ -43,6 +44,8 @@ export default function Deposit() {
     setTarget(t ? { key, coinKey, ...t } : null)
     const a = q.get('amount') || ''
     if (/^\d+(\.\d+)?$/.test(a) && Number(a) > 0) setAmount(a)
+    const pl = q.get('player')
+    if (pl && /^[A-Za-z0-9-]{1,64}$/.test(pl)) setPlayer(pl)
     if (t) load()
   }, [load])
 
@@ -55,7 +58,7 @@ export default function Deposit() {
     setError('')
     setBusy(true)
     try {
-      const prep = await post('/api/wallet/deposit', { action: 'prepare', app: target.key, coin: target.coinKey, amount, from })
+      const prep = await post('/api/wallet/deposit', { action: 'prepare', app: target.key, coin: target.coinKey, amount, from, player })
       const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, prep.tx)
       const { txid: id } = await post('/api/wallet/deposit', { action: 'send', id: prep.id, signed })
       setTxid(id)
