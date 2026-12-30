@@ -1,8 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextResponse, type NextRequest, type NextFetchEvent } from 'next/server'
 import { REF_COOKIE, attach } from '@/lib/ambassador/attach'
+import { SEEN_COOKIE, SEEN_SECONDS, clientIp, recordSighting, seenKey } from '@/lib/sightings'
 
-export async function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest, event: NextFetchEvent) {
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -32,6 +33,17 @@ export async function middleware(request: NextRequest) {
   if (user && ref) {
     await attach(user.id, ref, request.nextUrl.searchParams.get('app')).catch(() => false)
     supabaseResponse.cookies.delete(REF_COOKIE)
+  }
+
+  // Sightings (lib/sightings.ts): note where a signed-in user comes from, in the background, at most every 10 minutes
+  // per IP; the cookie skips it when nothing changed.
+  const ip = user ? clientIp(request.headers) : null
+  if (user && ip) {
+    const key = await seenKey(user.id, ip)
+    if (request.cookies.get(SEEN_COOKIE)?.value !== key) {
+      event.waitUntil(recordSighting('lwsso-visit', user.id, request.headers))
+      supabaseResponse.cookies.set(SEEN_COOKIE, key, { maxAge: SEEN_SECONDS, httpOnly: true, secure: true, sameSite: 'lax', path: '/' })
+    }
   }
 
   // Protected routes — redirect to login if not authenticated

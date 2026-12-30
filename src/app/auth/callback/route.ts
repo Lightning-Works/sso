@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { REF_COOKIE, attach } from '@/lib/ambassador/attach'
 import { logAuth } from '@/lib/audit/logger'
+import { recordSighting } from '@/lib/sightings'
 import { isRedirectAllowed } from '@/lib/auth/redirectOrigins'
 
 /** Validate that a "next" path is a safe relative path (no open redirect). */
@@ -42,6 +43,8 @@ export async function GET(request: Request) {
           metadata: { provider },
         })
       }
+
+      if (user) await recordSighting(isNewUser ? 'lwsso-signup' : 'lwsso-login', user.id, request.headers)
 
       // Ambassador program: an account made on an ambassador's link becomes their client here, because a sign-in for
       // another app goes straight back to that app and never makes another request this site's middleware would see.
