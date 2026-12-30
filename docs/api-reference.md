@@ -534,7 +534,7 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 ## Deposits into a game's pool ($LWT into Sphere Hunter)
 
-**What it does:** a player sends a coin from their OWN proven Phantom or Solflare wallet into a game's pool wallet. The only pools and coins allowed are listed in src/lib/wallets/depositApps.ts. Today that's one: Sphere Hunter, $LWT (Token-2022, 6 decimals), into pool DoFitFVWTjgBu7nwxhmMZ5Af38wLHVTZW4gEAHjskMyK.
+**What it does:** a player sends a coin from their OWN proven Phantom, Solflare or GoBanq Keys wallet into a game's pool wallet. GoBanq Keys sends the transfer itself, through gbk-send with asset `lw` and the deposit's `reference`; the server then finds it by that reference. The only pools and coins allowed are listed in src/lib/wallets/depositApps.ts. Today that's one: Sphere Hunter, $LWT (Token-2022, 6 decimals), into pool DoFitFVWTjgBu7nwxhmMZ5Af38wLHVTZW4gEAHjskMyK.
 
 **Reference:** each deposit gets a one-time reference key (Solana Pay style). It's added as a read-only account on the transfer, and it's stored in app_deposits (docs/app-deposits-migration.sql).
 

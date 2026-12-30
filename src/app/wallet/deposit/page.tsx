@@ -10,11 +10,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { shortenAddress } from '@/lib/wallets/types'
 import { depositTarget, type DepositApp, type DepositCoin } from '@/lib/wallets/depositApps'
 import { post, signInBrowserWallet } from '@/lib/wallets/browserSign'
+import { GOBANQ_ORIGIN, sendFromGobanqAfter } from '@/lib/wallets/gobanq'
 
 interface Token { mint: string; amount: number }
 interface Wallet { chain: string; kind: string; address: string; tokens?: Token[]; error?: string }
 
-const NAMES: Record<string, string> = { phantom: 'Phantom', solflare: 'Solflare' }
+const NAMES: Record<string, string> = { phantom: 'Phantom', solflare: 'Solflare', ...(GOBANQ_ORIGIN ? { gobanq_keys: 'GoBanq' } : {}) }
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 6 })
 
 export default function Deposit() {
@@ -58,9 +59,23 @@ export default function Deposit() {
     setError('')
     setBusy(true)
     try {
-      const prep = await post('/api/wallet/deposit', { action: 'prepare', app: target.key, coin: target.coinKey, amount, from, player })
-      const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, prep.tx)
-      const { txid: id } = await post('/api/wallet/deposit', { action: 'send', id: prep.id, signed })
+      const prepare = () => post('/api/wallet/deposit', { action: 'prepare', app: target.key, coin: target.coinKey, amount, from, player })
+      let prep: { id: string; reference: string; tx: string }
+      let id: string
+      if (source.kind === 'gobanq_keys') {
+        // GoBanq builds and sends the transfer itself, with our reference; the server finds it by that reference.
+        let got: typeof prep | undefined
+        id = await sendFromGobanqAfter(async () => {
+          const r = await prepare()
+          got = r
+          return { mint: target.coin.mint, to: target.app.pool, amount, reference: r.reference }
+        })
+        prep = got!
+      } else {
+        prep = await prepare()
+        const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, prep.tx)
+        ;({ txid: id } = await post('/api/wallet/deposit', { action: 'send', id: prep.id, signed }))
+      }
       setTxid(id)
       // Tell the game a deposit started; it credits it only once its own server sees it confirmed.
       for (const origin of target.app.returnOrigins) {
@@ -87,7 +102,7 @@ export default function Deposit() {
 
             {wallets && wallets.length === 0 && (
               <div className="lw-section lw-form">
-                <p className="lw-move-note">You don&apos;t have a verified Phantom or Solflare wallet yet.</p>
+                <p className="lw-move-note">You don&apos;t have a verified Solana wallet yet.</p>
                 <a className="lw-btn lw-btn-primary" href="/account">Connect a wallet</a>
               </div>
             )}

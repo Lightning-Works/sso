@@ -83,16 +83,30 @@ export const GOBANQ_ASSETS: Record<string, string> = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'usdc',
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'usdt',
   '3vgopg7xm3EWkXfxmWPUpcf7g939hecfqg18sLuXDzVt': 'harold',
+  Z7VPiaavgGe73ab7S9C6uEhT24WB8zGSXCL644p3HN7: 'lw',
 }
 
+interface GobanqSend { mint: string | null; to: string; amount: string; reference?: string }
+
 /** Call straight from a click. The wallet builds, shows and signs the transfer itself. */
-export async function sendFromGobanq(p: { mint: string | null; to: string; amount: string }): Promise<string> {
-  const asset = GOBANQ_ASSETS[p.mint ?? 'sol']
-  if (!asset) throw new Error("Your GoBanq wallet can't send this coin yet.")
+export async function sendFromGobanq(p: GobanqSend): Promise<string> {
+  return sendFromGobanqAfter(async () => p)
+}
+
+/**
+ * Same, but the wallet window opens first (still inside the click, so it isn't blocked) while
+ * `details` is fetched, e.g. a deposit's one-time reference from the server.
+ * The reference is added read-only to the transfer (Solana Pay style).
+ */
+export async function sendFromGobanqAfter(details: () => Promise<GobanqSend>): Promise<string> {
   const s = openGobanq()
   try {
-    await s.ready
-    const { txid } = await s.ask<{ txid: string }>('gbk-send', { chain: 'solana', asset, to: p.to, amount: p.amount })
+    const [p] = await Promise.all([details(), s.ready])
+    const asset = GOBANQ_ASSETS[p.mint ?? 'sol']
+    if (!asset) throw new Error("Your GoBanq wallet can't send this coin yet.")
+    const { txid } = await s.ask<{ txid: string }>('gbk-send', {
+      chain: 'solana', asset, to: p.to, amount: p.amount, ...(p.reference ? { reference: p.reference } : {}),
+    })
     return txid
   } finally {
     s.close()
