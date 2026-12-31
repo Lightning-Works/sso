@@ -183,6 +183,16 @@ export default function AccountPage() {
     return () => { clearTimeout(timer); window.removeEventListener('resize', measure) }
   }, [loading])
 
+  // A link to a section of this page (e.g. Sphere Hunter's Manage wallets: /account#connected-wallets) lands there once
+  // the page has loaded; the browser's own jump happens before the sections exist.
+  useEffect(() => {
+    if (loading) return
+    const id = decodeURIComponent(window.location.hash.slice(1))
+    if (!id) return
+    const timer = setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
+    return () => clearTimeout(timer)
+  }, [loading])
+
   const loadWallets = useCallback(async (userId: string) => {
     const [{ data }, { data: proofs }] = await Promise.all([
       supabase.from('connected_wallets').select('*').eq('user_id', userId),
@@ -494,8 +504,8 @@ export default function AccountPage() {
           <TelegramConnect />
         </div>
 
-        {/* Connected Wallets */}
-        <div className="lw-section">
+        {/* Connected Wallets (games link here as /account#connected-wallets) */}
+        <div className="lw-section" id="connected-wallets">
           <h2 className="lw-section-title">Connected Wallets</h2>
           <WalletConnectPanel
             userId={user?.id || ''}
