@@ -172,6 +172,19 @@ export async function claimSent(db: SupabaseClient, p: { userId: string; id: str
 }
 
 /**
+ * The depositor's own view of one deposit, for the page's progress steps. While it's open, runs the same (throttled)
+ * on-chain check the game's poll runs, so the page moves on even when the game isn't polling.
+ */
+export async function depositStatus(db: SupabaseClient, p: { userId: string; id: string }): Promise<string> {
+  const read = () => db.from('app_deposits').select('app, status').eq('id', p.id).eq('user_id', p.userId).maybeSingle()
+  const { data: row } = await read()
+  if (!row) throw new DepositError('not_found')
+  if (row.status !== 'started' && row.status !== 'sent') return row.status
+  await checkPending(db, row.app)
+  return (await read()).data?.status ?? row.status
+}
+
+/**
  * Checks open deposits on chain. One is "confirmed" only when its transaction is FINALIZED, did not
  * fail, carries its reference, holds a TransferChecked signed by the deposit's own wallet moving
  * exactly its amount of its coin into the pool's account for that coin, and that account's balance
@@ -264,8 +277,10 @@ export async function checkPending(db: SupabaseClient, app: string): Promise<voi
     if (budget <= 0) break
     const open = ['started', 'sent', 'expired', 'failed']
     /** True if the change was saved; false if that signature already confirmed another deposit. */
-    const set = async (fields: Record<string, unknown>): Promise<boolean> => {
-      const { error } = await db.from('app_deposits').update(fields).eq('id', row.id).in('status', open)
+    // Closing a row (expired/failed) only from the status it was read in, so a row a wallet just reported as sent
+    // isn't closed by a check that loaded it a moment earlier.
+    const set = async (fields: Record<string, unknown>, from: string[] = open): Promise<boolean> => {
+      const { error } = await db.from('app_deposits').update(fields).eq('id', row.id).in('status', from)
       return error?.code !== '23505'
     }
     try {
@@ -273,6 +288,7 @@ export async function checkPending(db: SupabaseClient, app: string): Promise<voi
 
       // The claimed signature first, then the reference's transactions OLDEST first: the genuine
       // payment comes before any copy made after the reference became public.
+      budget -= REFERENCE_PAGES // lookups cost RPC credits too
       const byReference = (await referenceSignatures(conn, row.reference)).reverse()
       const candidates = [...new Set([row.claimed_signature, ...byReference].filter((x): x is string => !!x))]
       let missReason = row.claimed_signature ? 'claimed_not_found' : 'never_found'
@@ -302,8 +318,8 @@ export async function checkPending(db: SupabaseClient, app: string): Promise<voi
 
       const age = now - Date.parse(row.created_at)
       const note = sawPool ? `review: ${missReason}` : missReason
-      if (row.status === 'started' && age > STARTED_EXPIRE_MS) await set({ status: 'expired', note })
-      else if (row.status === 'sent' && age > SENT_FAIL_MS) await set({ status: 'failed', note })
+      if (row.status === 'started' && age > STARTED_EXPIRE_MS) await set({ status: 'expired', note }, [row.status])
+      else if (row.status === 'sent' && age > SENT_FAIL_MS) await set({ status: 'failed', note }, [row.status])
       // A closed row whose coins showed up but don't match: flag it once.
       else if ((row.status === 'expired' || row.status === 'failed') && sawPool) await set({ note })
     } catch (e) {

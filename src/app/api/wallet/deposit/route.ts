@@ -4,14 +4,17 @@
  *   { action: 'prepare', app, coin, amount, from, player? } -> { id, reference, tx }  unsigned, for your wallet to sign
  *   { action: 'send', id, signed }                 -> { txid }               broadcast after checks
  *   { action: 'sent', id, txid }                   -> { ok }                 a wallet that broadcast by itself (GoBanq) reports it; only a claim, checked on chain
+ *   { action: 'status', id }                       -> { status }             your own deposit's progress (started, sent, confirmed, expired, failed)
  * The pool and coin come from the server's own list (DEPOSIT_APPS), never from the browser.
  */
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { trustedWallets } from '@/lib/wallets/trusted'
-import { claimSent, DepositError, sendDeposit, startDeposit } from '@/lib/wallets/deposits'
+import { claimSent, DepositError, depositStatus, sendDeposit, startDeposit } from '@/lib/wallets/deposits'
 import { forget, rateLimited } from '@/lib/wallets/appHoldings'
+
+export const maxDuration = 60
 
 const PLAYER = /^[A-Za-z0-9-]{1,64}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -23,6 +26,7 @@ const MESSAGES: Record<string, string> = {
   not_enough: "That wallet doesn't have enough of this coin.",
   bad_target: "That game doesn't take this coin.",
   not_open: 'This deposit was already sent. Start a new one.',
+  not_found: "That deposit isn't yours or doesn't exist.",
 }
 
 export async function POST(request: Request) {
@@ -60,6 +64,10 @@ export async function POST(request: Request) {
       if (typeof body.id !== 'string' || !UUID.test(body.id) || typeof body.txid !== 'string') return NextResponse.json({ error: 'bad_request' }, { status: 400 })
       await claimSent(db, { userId: user.id, id: body.id, signature: body.txid })
       return NextResponse.json({ ok: true })
+    }
+    if (body.action === 'status') {
+      if (typeof body.id !== 'string' || !UUID.test(body.id)) return NextResponse.json({ error: 'bad_request' }, { status: 400 })
+      return NextResponse.json({ status: await depositStatus(db, { userId: user.id, id: body.id }) })
     }
     return NextResponse.json({ error: 'bad_action' }, { status: 400 })
   } catch (e) {

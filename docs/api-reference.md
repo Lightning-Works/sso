@@ -540,6 +540,8 @@ Each person has one self-custody GoBanq Keys Solana wallet, with the same addres
 
 **Page:** /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N&player=<game player id, optional>. The game opens it in a new tab, WITHOUT noopener.
 - `player` must be 1 to 64 characters of letters, digits and dashes. It's stored on the deposit and returned as `player`. The page doesn't show it, so anyone can put any player id in a link. The game server MUST credit a deposit only if its own link table maps `player` to the same LW-SSO `user`, and must otherwise refuse it.
+- The page opens in its own tab only: it refuses to load inside another site's frame.
+- After sending, the page shows Approved, Sent and Confirmed, asking the server about its own deposit every 8 seconds for up to 10 minutes (POST /api/wallet/deposit with action 'status'; it runs the same throttled on-chain check as the game's poll).
 - Once the deposit is sent, the tab posts `{ type: 'lw-deposit', status: 'sent', app, reference }` to window.opener, but only to the origins in that app's returnOrigins (today https://play.pizote.press). It's only a hint to refresh sooner.
 - GoBanq Keys sends the transfer itself, through gbk-send with asset `lw` and the deposit's `reference`. Before it sends, the page checks that the open Keys wallet is the one chosen. Then it reports the txid with the "sent" action.
 - The GoBanq option only appears when NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN is set. Don't set it until the Keys build at that address supports `reference` in gbk-send (gobanq-keys 4be47be or later).

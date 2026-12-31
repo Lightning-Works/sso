@@ -18,6 +18,9 @@ shadow in a component: add a named value first. Older screens still have some wr
 | Error, success | `.lw-error`, `.lw-success` |
 | Choose pictures from a grid, numbered in order | `.lw-pick-grid`, `.lw-pick-card` with `aria-pressed`, `.lw-pick-tray` (`src/components/portals/CharacterChooser.tsx`) |
 | Let someone zoom and move a picture, never leaving an empty edge | `src/components/PanZoom.tsx` (the maths is `src/lib/panZoom.ts`, also used by the server) |
+| Big amount box with its coin and a Max button | `.lw-deposit-amount`, `.lw-deposit-input`, `.lw-deposit-unit` (`src/app/wallet/deposit/page.tsx`) |
+| Numbered progress steps (done, working, failed) | `ol.lw-steps` with `li[data-state]` |
+| Label and value rows (To, Fee) | `dl.lw-receipt.lw-deposit-summary` |
 | Copy button | `src/components/CopyButton.tsx` |
 | Add or make a Divi address | `src/components/divi/DiviNew.tsx`; show its secrets with `DiviReveal.tsx` |
 | A Portal with its characters | `src/components/portals/PortalView.tsx` |

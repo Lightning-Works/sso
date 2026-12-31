@@ -4,18 +4,26 @@
  * /wallet/deposit?app=sphere-hunter&coin=lwt&amount=N[&player=<game player id>] — send a coin from one of your verified
  * wallets into a game's pool (e.g. $LWT for Sphere Hunter Mana). The game opens this in a new tab;
  * once sent, the tab tells the game (allowed origins only) and the game's server credits it after
- * the network finalizes it. Approved and signed in the person's own wallet.
+ * the network finalizes it. Approved and signed in the person's own wallet. After sending, the page follows the
+ * deposit through Approved, Sent and Confirmed (POST /api/wallet/deposit action 'status').
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { shortenAddress } from '@/lib/wallets/types'
 import { depositTarget, type DepositApp, type DepositCoin } from '@/lib/wallets/depositApps'
 import { post, signInBrowserWallet } from '@/lib/wallets/browserSign'
 import { GOBANQ_ORIGIN, sendFromGobanqAfter } from '@/lib/wallets/gobanq'
 
-interface Token { mint: string; amount: number }
-interface Wallet { chain: string; kind: string; address: string; tokens?: Token[]; error?: string }
+interface Token { mint: string; amount: number; logo?: string | null }
+interface Wallet { chain: string; kind: string; address: string; sol?: number; tokens?: Token[]; error?: string }
+type Phase = 'confirming' | 'confirmed' | 'failed' | 'slow'
 
 const NAMES: Record<string, string> = { phantom: 'Phantom', solflare: 'Solflare', ...(GOBANQ_ORIGIN ? { gobanq_keys: 'GoBanq' } : {}) }
+const LOGOS: Record<string, string> = { phantom: '/phantom_logo.png', solflare: '/solflare_logo.png' }
+/** A plain transfer costs about 0.000005 SOL; wallets may add a small priority fee. Below this, it can't pay. */
+const FEE_SOL = 0.0001
+const POLL_MS = 8_000
+/** Finalizing usually takes under a minute; after this the page stops asking and says it's still on its way. */
+const POLL_FOR_MS = 10 * 60_000
 const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 6 })
 
 export default function Deposit() {
@@ -28,6 +36,8 @@ export default function Deposit() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [txid, setTxid] = useState('')
+  const [phase, setPhase] = useState<Phase>('confirming')
+  const depositId = useRef('')
 
   const load = useCallback(async () => {
     const res = await fetch('/api/wallet/holdings?fresh=1')
@@ -50,11 +60,50 @@ export default function Deposit() {
     if (t) load()
   }, [load])
 
-  const held = (w: Wallet) => w.tokens?.find((t) => t.mint === target?.coin.mint)?.amount ?? 0
-  const enough = (w: Wallet) => !w.error && held(w) >= Number(amount)
+  const token = (w: Wallet) => w.tokens?.find((t) => t.mint === target?.coin.mint)
+  const held = (w: Wallet) => token(w)?.amount ?? 0
+  const canPayFee = (w: Wallet) => (w.sol ?? 0) >= FEE_SOL
+  const enough = (w: Wallet) => !w.error && held(w) >= Number(amount) && canPayFee(w)
+  const coinLogo = wallets?.map(token).find((t) => t?.logo)?.logo ?? null
+  const chosen = wallets?.find((w) => w.address === from)
+
+  // One wallet that can pay: pick it. A chosen wallet that no longer can (amount changed): unpick it.
+  useEffect(() => {
+    if (!wallets || busy || txid) return
+    const able = wallets.filter(enough)
+    if (chosen && !enough(chosen)) setFrom('')
+    else if (!from && able.length === 1) setFrom(able[0].address)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallets, amount])
+
+  // After sending, follow the deposit until the network finalizes it.
+  useEffect(() => {
+    if (!txid || !depositId.current) return
+    const started = Date.now()
+    let stop = false
+    const tick = async () => {
+      if (stop) return
+      try {
+        const { status } = await post('/api/wallet/deposit', { action: 'status', id: depositId.current })
+        if (status === 'confirmed') return void setPhase('confirmed')
+        if (status === 'failed' || status === 'expired') return void setPhase('failed')
+      } catch {}
+      if (Date.now() - started > POLL_FOR_MS) return void setPhase('slow')
+      setTimeout(tick, POLL_MS)
+    }
+    const first = setTimeout(tick, POLL_MS)
+    return () => { stop = true; clearTimeout(first) }
+  }, [txid])
+
+  function reason(w: Wallet): string {
+    if (w.error) return 'Unavailable'
+    if (held(w) < Number(amount)) return `Not enough ${target?.coin.symbol}`
+    if (!canPayFee(w)) return 'Needs SOL for the fee'
+    return ''
+  }
 
   async function send() {
-    const source = wallets?.find((w) => w.address === from)
+    const source = chosen
     if (!target || !source) return
     setError('')
     setBusy(true)
@@ -78,6 +127,7 @@ export default function Deposit() {
         const signed = await signInBrowserWallet(source.kind, NAMES[source.kind], source.address, prep.tx)
         ;({ txid: id } = await post('/api/wallet/deposit', { action: 'send', id: prep.id, signed }))
       }
+      depositId.current = prep.id
       setTxid(id)
       // Tell the game a deposit started; it credits it only once its own server sees it confirmed.
       for (const origin of target.app.returnOrigins) {
@@ -91,16 +141,19 @@ export default function Deposit() {
     }
   }
 
+  const symbol = target?.coin.symbol ?? ''
+  const canSend = !busy && !!chosen && Number(amount) > 0 && enough(chosen)
+
   return (
     <div className="lw-account-page">
       <div className="lw-move-page">
         {target === null && <p className="lw-error" role="alert">This deposit link isn&apos;t valid.</p>}
         {target && (
           <>
-            <h1 className="lw-heading-xl">{`Send ${target.coin.symbol} to ${target.app.name}`}</h1>
+            <h1 className="lw-heading-xl">{`Add ${symbol} to ${target.app.name}`}</h1>
 
             {loadError && <p className="lw-error" role="alert">{loadError}</p>}
-            {!wallets && !loadError && <p className="lw-move-note"><span className="lw-dots">Loading</span></p>}
+            {!wallets && !loadError && <p className="lw-move-note"><span className="lw-dots">Loading your wallets</span></p>}
 
             {wallets && wallets.length === 0 && (
               <div className="lw-section lw-form">
@@ -110,42 +163,85 @@ export default function Deposit() {
             )}
 
             {wallets && wallets.length > 0 && !txid && (
-              <div className="lw-section lw-form">
-                <div className="lw-move-amount">
-                  <input className="lw-input" inputMode="decimal" aria-label={`Amount of ${target.coin.symbol}`} placeholder={`Amount of ${target.coin.symbol}`}
+              <div className="lw-section lw-form lw-deposit">
+                <div className="lw-deposit-amount">
+                  <input className="lw-deposit-input" inputMode="decimal" aria-label={`Amount of ${symbol}`} placeholder="0"
                     value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+                  <span className="lw-deposit-unit">
+                    {coinLogo && <img className="lw-coin-logo" src={coinLogo} alt="" />}
+                    {symbol}
+                  </span>
+                  {chosen && held(chosen) > 0 && (
+                    <button className="lw-btn lw-deposit-max" disabled={busy} onClick={() => setAmount(String(held(chosen)))}>Max</button>
+                  )}
                 </div>
 
+                <div className="lw-deposit-label">From</div>
                 <div role="radiogroup" aria-label="From" className="lw-choice-list">
-                  {wallets.map((w) => (
-                    <button key={w.address} role="radio" aria-checked={w.address === from} className="lw-choice lw-choice-row"
-                      disabled={busy || !enough(w)} onClick={() => setFrom(w.address)}>
-                      <span className="lw-wallet-label">
-                        <span className="lw-wallet-name">{NAMES[w.kind]}</span>
-                        <span className="lw-wallet-addr">{shortenAddress(w.address)}</span>
-                      </span>
-                      <span>{w.error ? 'Unavailable' : `${fmt(held(w))} ${target.coin.symbol}`}</span>
-                    </button>
-                  ))}
+                  {wallets.map((w) => {
+                    const why = reason(w)
+                    return (
+                      <button key={w.address} role="radio" aria-checked={w.address === from} className="lw-choice lw-choice-row"
+                        disabled={busy || !!why} onClick={() => setFrom(w.address)}>
+                        <span className="lw-wallet-label">
+                          {LOGOS[w.kind] && <img className="lw-coin-logo" src={LOGOS[w.kind]} alt="" />}
+                          <span className="lw-wallet-name">{NAMES[w.kind]}</span>
+                          <span className="lw-wallet-addr">{shortenAddress(w.address)}</span>
+                        </span>
+                        <span className="lw-deposit-balance">
+                          {!w.error && <span>{`${fmt(held(w))} ${symbol}`}</span>}
+                          {why && <span className="lw-deposit-why">{why}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
+
+                <dl className="lw-receipt lw-deposit-summary">
+                  <div><dt>To</dt><dd>
+                    <a className="lw-link" href={`https://solscan.io/account/${target.app.pool}`} target="_blank" rel="noopener">
+                      {`${target.app.name} pool ${shortenAddress(target.app.pool)}`}
+                    </a>
+                  </dd></div>
+                  {player && <div><dt>Player</dt><dd>{player}</dd></div>}
+                  <div><dt>Network fee</dt><dd>{`Under ${FEE_SOL} SOL`}</dd></div>
+                </dl>
 
                 {error && <p className="lw-error" role="alert">{error}</p>}
 
-                <button className="lw-btn lw-btn-primary" disabled={busy || !from || !(Number(amount) > 0) || !wallets.some((w) => w.address === from && enough(w))} onClick={send}>
+                <button className="lw-btn lw-btn-primary" disabled={!canSend} onClick={send}>
                   {busy
-                    ? <span className="lw-dots">{`Approve it in ${NAMES[wallets.find((w) => w.address === from)?.kind ?? ''] ?? 'your wallet'}`}</span>
-                    : `Send ${amount || 0} ${target.coin.symbol}`}
+                    ? <span className="lw-dots">{`Approve it in ${chosen ? NAMES[chosen.kind] : 'your wallet'}`}</span>
+                    : `Send ${amount || 0} ${symbol}`}
                 </button>
               </div>
             )}
 
             {txid && (
-              <div className="lw-section lw-form">
-                <p className="lw-success">
-                  {`Sent ${amount} ${target.coin.symbol} to ${target.app.name}. `}
-                  <a href={`https://solscan.io/tx/${txid}`} target="_blank" rel="noopener">View on Solscan</a>
+              <div className="lw-section lw-form lw-deposit">
+                <p className="lw-deposit-total">
+                  {coinLogo && <img className="lw-coin-logo" src={coinLogo} alt="" />}
+                  {`${amount} ${symbol}`}
                 </p>
-                <button className="lw-btn lw-btn-connect" onClick={() => window.close()}>{`Back to ${target.app.name}`}</button>
+                <ol className="lw-steps">
+                  <li data-state="done">Approved in your wallet</li>
+                  <li data-state="done">Sent to {target.app.name}</li>
+                  <li data-state={phase === 'confirmed' ? 'done' : phase === 'failed' ? 'failed' : 'active'}>
+                    {phase === 'confirmed' && 'Confirmed on Solana'}
+                    {phase === 'confirming' && <span className="lw-dots">Confirming on Solana</span>}
+                    {phase === 'slow' && 'Still confirming on Solana'}
+                    {phase === 'failed' && "Didn't confirm"}
+                  </li>
+                </ol>
+                {phase === 'failed' && (
+                  <p className="lw-error" role="alert">
+                    The network didn&apos;t finish this transfer. If the coins left your wallet, {target.app.name} still gets them once it does.
+                  </p>
+                )}
+                <a className="lw-link lw-deposit-link" href={`https://solscan.io/tx/${txid}`} target="_blank" rel="noopener">View on Solscan</a>
+                <button className={`lw-btn ${phase === 'confirmed' ? 'lw-btn-primary' : 'lw-btn-connect'}`} onClick={() => window.close()}>
+                  {`Back to ${target.app.name}`}
+                </button>
               </div>
             )}
           </>
