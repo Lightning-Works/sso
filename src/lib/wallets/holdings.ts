@@ -56,6 +56,35 @@ function image(item: DasItem): string | null {
   return httpsOnly(img?.cdn_uri) ?? httpsOnly(img?.uri) ?? httpsOnly(item.content?.links?.image)
 }
 
+const LOGO_CACHE_MS = 6 * 3600_000
+const logoCache = new Map<string, { at: number; logo: string | null }>()
+
+/** Each token's picture, from its own on-chain metadata (Helius). Cached 6 hours; a failed lookup gives no picture. */
+export async function tokenLogos(mints: string[]): Promise<Record<string, string | null>> {
+  const out: Record<string, string | null> = {}
+  const need: string[] = []
+  for (const m of mints) {
+    const hit = logoCache.get(m)
+    if (hit && Date.now() - hit.at < LOGO_CACHE_MS) out[m] = hit.logo
+    else need.push(m)
+  }
+  if (need.length && HELIUS_KEY) {
+    const res = await fetch(`https://mainnet.helius-rpc.com/?api-key=${HELIUS_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'logos', method: 'getAssetBatch', params: { ids: need } }),
+    }).catch(() => null)
+    const items: (DasItem | null)[] = res?.ok ? ((await res.json().catch(() => ({})))?.result ?? []) : []
+    for (const item of items) {
+      if (!item?.id) continue
+      out[item.id] = image(item)
+      logoCache.set(item.id, { at: Date.now(), logo: out[item.id] })
+    }
+  }
+  return out
+}
+
 export async function solanaHoldings(address: string): Promise<SolanaHoldings> {
   if (!HELIUS_KEY) throw new Error('solana_reader_not_configured')
   const res = await fetch(`https://mainnet.helius-rpc.com/?api-key=${HELIUS_KEY}`, {
