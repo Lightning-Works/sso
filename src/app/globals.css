@@ -1566,7 +1566,7 @@ textarea.lw-clip-prompt::placeholder {
 
 .lw-coin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--lw-card-min), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--lw-card-min), 1fr));
   gap: 0.5rem;
 }
 
