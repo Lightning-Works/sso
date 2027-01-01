@@ -57,15 +57,16 @@ function image(item: DasItem): string | null {
 }
 
 const LOGO_CACHE_MS = 6 * 3600_000
-const logoCache = new Map<string, { at: number; logo: string | null }>()
+export interface TokenLogo { logo: string | null; source: string | null }
+const logoCache = new Map<string, { at: number; pic: TokenLogo }>()
 
-/** Each token's picture, from its own on-chain metadata (Helius). Cached 6 hours; a failed lookup gives no picture. */
-export async function tokenLogos(mints: string[]): Promise<Record<string, string | null>> {
-  const out: Record<string, string | null> = {}
+/** Each token's picture (Helius copy and the art's own address), from its on-chain metadata. Cached 6 hours. */
+export async function tokenLogos(mints: string[]): Promise<Record<string, TokenLogo>> {
+  const out: Record<string, TokenLogo> = {}
   const need: string[] = []
   for (const m of mints) {
     const hit = logoCache.get(m)
-    if (hit && Date.now() - hit.at < LOGO_CACHE_MS) out[m] = hit.logo
+    if (hit && Date.now() - hit.at < LOGO_CACHE_MS) out[m] = hit.pic
     else need.push(m)
   }
   if (need.length && HELIUS_KEY) {
@@ -78,8 +79,8 @@ export async function tokenLogos(mints: string[]): Promise<Record<string, string
     const items: (DasItem | null)[] = res?.ok ? ((await res.json().catch(() => ({})))?.result ?? []) : []
     for (const item of items) {
       if (!item?.id) continue
-      out[item.id] = image(item)
-      logoCache.set(item.id, { at: Date.now(), logo: out[item.id] })
+      out[item.id] = { logo: image(item), source: original(item) }
+      logoCache.set(item.id, { at: Date.now(), pic: out[item.id] })
     }
   }
   return out

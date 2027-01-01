@@ -119,6 +119,17 @@ async function useOwnPictures(db: SupabaseClient, nfts: HeldNft[], tokens: HeldT
   })
 }
 
+/**
+ * Token pictures from our own cache where we have them; otherwise the art's own address for now,
+ * and our cache fetches a copy in the background. Used by the card-buy coin list.
+ */
+export async function ownTokenLogos(db: SupabaseClient, pics: Record<string, { logo: string | null; source: string | null }>) {
+  const tokens = Object.entries(pics).map(([mint, p]) => ({ mint, symbol: '', name: '', amount: 0, logo: p.logo }))
+  const sources = new Map(Object.entries(pics).map(([mint, p]) => [mint, p.source ?? p.logo]))
+  await useOwnPictures(db, [], tokens, sources)
+  return Object.fromEntries(tokens.map((t) => [t.mint, t.logo ?? pics[t.mint].source ?? pics[t.mint].logo]))
+}
+
 export interface Holdings { wallets: Record<string, unknown>[]; updated: string }
 
 export function rateLimited(userId: string): boolean {
