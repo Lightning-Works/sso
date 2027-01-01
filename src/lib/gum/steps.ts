@@ -12,6 +12,17 @@ const MAX_PAGES = 20
 const FRESH_MS = 5 * 60_000
 const held = new Map<string, { at: number; wallets: string; holdings: Promise<Holdings> }>()
 
+const starters = new Map<string, string>()
+/** Everyone has one, so a first gum needs no wallet app and no SOL. It's kept out of connected_wallets: it can't send coins, so nothing else may be paid into it. */
+async function starterOf(ctx: GumContext): Promise<string> {
+  const known = starters.get(ctx.userId)
+  if (known) return known
+  const address = await ctx.series.starterWallet(ctx.userId)
+  if (starters.size > 5000) starters.clear()
+  starters.set(ctx.userId, address)
+  return address
+}
+
 const provenSolana = async (db: SupabaseClient, userId: string) => (await trustedWallets(db, userId, 'solana')).map((w) => w.wallet_address)
 
 /** What counts for the forge boost: the 7-day low over all their proven wallets, and one Portal. Kept for 5 minutes. */
@@ -29,7 +40,10 @@ function holdingsOf(ctx: GumContext, wallets: string[]): Promise<Holdings> {
   return holdings
 }
 
+/** One of their own proven wallets, or their starter wallet when they name none. */
 async function ownWallet(ctx: GumContext, wallet: unknown): Promise<string> {
+  const starter = await starterOf(ctx)
+  if (wallet === undefined || wallet === null || wallet === starter) return starter
   if (typeof wallet !== 'string' || !(await provenSolana(ctx.db, ctx.userId)).includes(wallet)) throw new GumError(403, 'Link that Solana wallet to your account first')
   return wallet
 }
@@ -40,7 +54,8 @@ const id = (v: unknown) => {
 
 /** Packs to open, gums to decide on, and everything their wallets hold. */
 export async function mine(ctx: GumContext) {
-  const wallets = await provenSolana(ctx.db, ctx.userId)
+  const [starter, own] = await Promise.all([starterOf(ctx), provenSolana(ctx.db, ctx.userId)])
+  const wallets = [starter, ...own]
   const [person, ...perWallet] = await Promise.all([ctx.series.person(ctx.userId), ...wallets.map(async (wallet) => {
     const items: (Gum & { wallet: string })[] = []
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -53,7 +68,7 @@ export async function mine(ctx: GumContext) {
   // A mint that has just landed can be in both lists for a moment.
   const live = perWallet.flat()
   const there = new Set(live.map((i) => i.number))
-  return { packs: person.packs.filter((p) => p.status === 'held' || p.status === 'opening'), items: [...person.items.filter((i) => !there.has(i.number)), ...live], wallets }
+  return { packs: person.packs.filter((p) => p.status === 'held' || p.status === 'opening'), items: [...person.items.filter((i) => !there.has(i.number)), ...live], wallets, starter }
 }
 
 export const boost = async (ctx: GumContext) => holdingsOf(ctx, await provenSolana(ctx.db, ctx.userId))
@@ -68,7 +83,15 @@ export async function keep(ctx: GumContext, b: Record<string, unknown>) {
   return ctx.series.keep(ctx.userId, numbers)
 }
 
-/** The boost is worked out here, never taken from the browser. */
+/** From the starter wallet to one of their own proven wallets, never to an address someone typed. */
+export async function send(ctx: GumContext, b: Record<string, unknown>) {
+  if (!Number.isInteger(b.number)) throw new GumError(400, 'Pick a gum')
+  const [wallet, to] = await Promise.all([starterOf(ctx), b.to ? ownWallet(ctx, b.to) : ''])
+  if (!to || to === wallet) throw new GumError(400, 'Link the wallet it should go to first')
+  return ctx.series.send({ personId: ctx.userId, wallet, number: b.number as number, to })
+}
+
+/** The boost is worked out here, never taken from the browser. With a starter wallet the forge starts at once; otherwise the wallet signs. */
 export async function startForge(ctx: GumContext, b: Record<string, unknown>) {
   const n = b.numbers
   if (!Array.isArray(n) || n.length !== 2 || !n.every(Number.isInteger)) throw new GumError(400, 'Pick two gums')

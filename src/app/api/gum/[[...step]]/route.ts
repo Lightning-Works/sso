@@ -1,22 +1,23 @@
 /**
  * Gus Gum for the gum page (lightningworks.io/gum, gusgum.com). Needs the sign-in token: Authorization: Bearer <token>.
- * GET  /api/gum                 -> { series, packs, items, wallets }
+ * GET  /api/gum                 -> { series, packs, items, wallets, starter }
  * GET  /api/gum/boost           -> { lwt, portal }
  * GET  /api/gum/forge?id=       -> how a forge is going
- * POST /api/gum/open            { grantId, wallet }
+ * POST /api/gum/open            { grantId, wallet? }  (no wallet: their starter wallet)
  * POST /api/gum/keep            { numbers }
- * POST /api/gum/forge           { wallet, numbers } -> a transaction for the wallet to sign
+ * POST /api/gum/forge           { wallet, numbers } -> a transaction for the wallet to sign; null from the starter wallet, which GoBanq signs for
+ * POST /api/gum/send            { number, to }  (from the starter wallet to their own)
  * POST /api/gum/submit          { forgeId, transaction }
  * POST /api/gum/test-packs      { packs, ref }  (test network, superadmins)
  */
 import { after, NextResponse } from 'next/server'
 import { paintWanted } from '@/lib/gum/paint'
 import { corsHeaders, GumError, gumRoute, type GumContext } from '@/lib/gum/request'
-import { boost, forge, keep, mine, open, startForge, submitForge, testPacks } from '@/lib/gum/steps'
+import { boost, forge, keep, mine, open, send, startForge, submitForge, testPacks } from '@/lib/gum/steps'
 
 export const maxDuration = 60
 
-const POSTS: Record<string, (ctx: GumContext, body: Record<string, unknown>) => Promise<object>> = { open, keep, forge: startForge, submit: submitForge, 'test-packs': testPacks }
+const POSTS: Record<string, (ctx: GumContext, body: Record<string, unknown>) => Promise<object>> = { open, keep, send, forge: startForge, submit: submitForge, 'test-packs': testPacks }
 type Where = { params: Promise<{ step?: string[] }> }
 const stepOf = async ({ params }: Where) => ((await params).step ?? []).join('/')
 
