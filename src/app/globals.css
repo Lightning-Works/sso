@@ -65,7 +65,8 @@
   --lw-page-wide: 80rem;
   --lw-page-narrow: 36rem;
   --lw-buy-panel-height: max(44rem, 85vh);
-  --lw-page-buy: 48rem;
+  --lw-page-buy: 60rem;
+  --lw-page-sub-size: 0.9rem;
   --lw-wallet-name-size: 1rem;
   --lw-wallet-addr-size: 0.8rem;
   --lw-amount-size: 2.75rem;
@@ -1275,6 +1276,7 @@ textarea.lw-clip-prompt::placeholder {
    ============================================ */
 
 .lw-move-page {
+  width: 100%;
   max-width: var(--lw-page-narrow);
   margin: 0 auto;
   padding: 2rem 1rem;
@@ -1298,6 +1300,49 @@ textarea.lw-clip-prompt::placeholder {
 
 .lw-move-page.lw-buy-page {
   max-width: var(--lw-page-buy);
+}
+
+/* Page header like the LightningWorks Wallet: title and line under it on the left, Back on the right */
+.lw-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.lw-page-head .lw-heading-xl {
+  margin: 0;
+}
+
+.lw-page-sub {
+  color: var(--lw-text-muted);
+  font-size: var(--lw-page-sub-size);
+  margin-top: 0.25rem;
+}
+
+.lw-btn.lw-btn-auto {
+  width: auto;
+  padding: 0.5rem 1.5rem;
+  text-decoration: none;
+}
+
+.lw-test-tag {
+  align-self: flex-start;
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--lw-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--lw-purple);
+  color: var(--lw-text-primary);
+  font-size: var(--lw-label-size);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.lw-coin-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
 }
 
 .lw-wallet-label {
