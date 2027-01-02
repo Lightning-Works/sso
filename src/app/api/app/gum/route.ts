@@ -45,7 +45,8 @@ export async function POST(request: Request) {
     // While gum is closed to the public, bots may only use the test network.
     if (!GUM_OPEN && (await series.series()).network !== 'devnet') return reply(404, { error: 'not_open' })
     const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
-    const welcomed = body.action === 'welcome' && (await welcomeGum(series, telegramId))
+    // No free gum left today is no reason to hide the gum they have.
+    const welcomed = body.action === 'welcome' && (await welcomeGum(series, telegramId).catch((e) => { console.error('welcome gum:', (e as Error).message); return false }))
     const gum = await botGum(series, telegramId, await userByTelegram(db, telegramId))
     if (gum.waiting || gum.gums.some((g) => g.status === 'minting')) after(() => paintWanted(series, 40_000).catch((e) => console.error('gum pictures:', (e as Error).message)))
     return reply(200, { ...gum, welcomed })

@@ -33,7 +33,7 @@ export async function botGum(series: GumSeries, telegramId: string, accountId: s
 export async function welcomeGum(series: GumSeries, telegramId: string): Promise<boolean> {
   if ((await series.series()).network !== 'devnet') return false
   const personId = telegramPerson(telegramId)
-  const grant = await series.giveGum({ personId, count: 1, ref: `welcome-telegram-${telegramId}`, reason: WELCOME })
+  const grant = await series.giveGum({ personId, count: 1, ref: `welcome-gum-${telegramId}`, reason: WELCOME })
   if (grant.status !== 'held') return false
   await series.open(personId, grant.grantId, await series.starterWallet(personId))
   return true
