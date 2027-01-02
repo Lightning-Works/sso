@@ -23,6 +23,8 @@ export function gumSeries() {
     starterWallet: async (personId: string) => (await api.post<{ address: string }>('/v1/wallets', { personId }, { idempotencyKey: `gum-${crypto.randomUUID()}` })).address,
     send: (b: { personId: string; wallet: string; number: number; to: string }) => post<{ number: number; to: string; signature: string }>('/send', b),
     give: (b: { personId: string; packs: number; ref: string; reason: string }) => post<Pack>('/give', b),
+    /** Single gums instead of a whole pack. */
+    giveGum: (b: { personId: string; count: number; ref: string; reason: string }) => post<Pack>('/give', b),
     open: (personId: string, grantId: string, wallet: string) => post<Pack>(`/packs/${grantId}/open`, { personId, wallet }),
     keep: (personId: string, numbers: number[]) => post<{ items: Gum[] }>('/keep', { personId, numbers }),
     startForge: (b: { personId: string; wallet: string; numbers: [number, number]; holdings: Holdings }) => post<{ forge: Forge; odds: object[]; losesAnimation: boolean; losesUltraRare: boolean; transaction: string | null }>('/forges', b),

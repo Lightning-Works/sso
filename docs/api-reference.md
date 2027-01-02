@@ -497,6 +497,15 @@ Database: `docs/wallet-proofs-migration.sql`. Run it BEFORE deploying this code;
 
 The "GoBanq Wallet (Solana)" row appears when `NEXT_PUBLIC_GOBANQ_KEYS_ORIGIN` is set. It opens the self-custody wallet (repo Go-Banq/Keys) in its own window. See `src/lib/wallets/gobanq.ts`.
 
+## POST /api/app/gum (server-to-server): Gus Gum in a Telegram bot
+
+Header `X-LW-App-Gum-Secret`, one secret per app (`LW_APP_GUM_SECRET_LWB`). Send `{ action, telegram_id }`.
+
+- `get`: returns `{ network, wallet, gums, waiting, more }`. `wallet` is the person's Starter Wallet, made on first use.
+- `welcome`: gives one free gum the first time (test network only), then returns the same plus `welcomed`.
+
+A person with a verified Telegram link is their LightningWorks account; anyone else is `telegram:<id>` in GoBanq. It can't move, forge or burn gum. While `GUM_OPEN` is false it only works on the test network.
+
 ## POST /api/app/wallet (server-to-server): the ONE LightningWorks wallet
 
 Each person has one self-custody GoBanq Keys Solana wallet, with the same address in the game, on LW-SSO and in Telegram. Payouts only ever go to it.
