@@ -5,7 +5,7 @@ const WELCOME = 'welcome gum'
 /** Someone with a LightningWorks account is that account everywhere; anyone else is their Telegram id. */
 export const telegramPerson = (telegramId: string) => `telegram-${telegramId}`
 
-/** What the bot shows: their wallet, their gum, and packs not opened yet. Nothing here can move or burn a gum. */
+/** What the bot shows: their wallet, their gum, and packs not opened yet. Nothing here can move or burn a gum; it only finishes minting the ones the bot gave. */
 export async function botGum(series: GumSeries, telegramId: string, accountId: string | null) {
   const people = [...(accountId ? [accountId] : []), telegramPerson(telegramId)]
   const wallet = await series.starterWallet(people[0])
@@ -16,6 +16,12 @@ export async function botGum(series: GumSeries, telegramId: string, accountId: s
     Promise.all(people.map((p) => series.person(p))),
     Promise.all(wallets.map((w) => series.wallet(w, 1))),
   ])
+  // The bot has nothing to decide before minting, so a gum it gave goes straight to the wallet.
+  const fresh = persons[persons.length - 1].items.filter((i) => i.status === 'undecided')
+  if (fresh.length) {
+    await series.keep(people[people.length - 1], fresh.slice(0, 100).map((i) => i.number))
+    fresh.forEach((i) => { i.status = 'minting' })
+  }
   const live = held.flatMap((h) => h.items)
   const there = new Set(live.map((i) => i.number))
   const gums = [...persons.flatMap((p) => p.items).filter((i) => !there.has(i.number)), ...live]
