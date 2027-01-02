@@ -593,3 +593,14 @@ A transaction can confirm only one deposit.
 - Sent and started rows are checked until they're closed, however old they are.
 - A started deposit with nothing on chain expires after 30 minutes. A sent one with no match is marked failed after 1 hour.
 - Expired and failed rows are re-checked every 5 minutes for 24 hours. A late valid transaction still confirms them. One where coins reached the pool but didn't match gets a note starting "review:", for an admin to look at.
+
+## GoBanq Keys recovery ticket
+
+`GET /api/gobanq-keys/ticket?return=<url>`: for GoBanq Keys' 2-of-3 wallet recovery (custody plan decision 10). Keys releases its share of a wallet only to the same LW-SSO person right after a fresh sign-in.
+
+- `return` must be `https://keys.gobanq.com/recover` or `https://gobanq-keys-test-production.up.railway.app/recover` (any query allowed, fragment dropped). Anything else: 400 `bad_return`.
+- Not signed in, or this browser session's last real sign-in (password, code, social; from the session's own `amr`, not the account-wide last sign-in) is older than 10 minutes: 303 to `/login?next=` this route; after signing in the person comes straight back here.
+- Fresh: 303 to `<return>#gbk-ticket=<ticket>`. The fragment never reaches a server.
+- Ticket: `base64url(payload JSON) + "." + base64url(Ed25519 signature over the payload part's ASCII bytes)`. Payload `{"v":1,"aud":"gobanq-keys","sub":"<LW-SSO user id>","authAt":<unix s of that sign-in>,"iat":<unix s>,"exp":<iat+300>,"nonce":"<16 random bytes, base64url>"}`.
+- Public key (raw 32 bytes, base64url): `wsoL-lt1iASy3anFDazfMdPJ0dx8rHTrmwAcHtb4who`. Private key only in Vercel as `GOBANQ_KEYS_TICKET_PRIVATE_KEY` (PKCS8 DER, base64); without it the route answers 503 `not_configured`.
+- Limit: 10 tickets an hour per person (per server instance); Keys limits too.

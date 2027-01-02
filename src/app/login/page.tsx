@@ -293,7 +293,9 @@ function LoginContent() {
       })
       // If logged in via an app/company context, show success modal instead of navigating
       if (nextPath) {
-        router.push(nextPath)
+        // A server route (e.g. the GoBanq Keys recovery ticket) needs a full page load, not an in-app move.
+        if (nextPath.startsWith('/api/')) window.location.assign(nextPath)
+        else router.push(nextPath)
       } else if (searchParams.get('app') || searchParams.get('company')) {
         setLoading(false)
         setShowLoginSuccess(true)
