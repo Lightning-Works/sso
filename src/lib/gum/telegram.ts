@@ -3,7 +3,7 @@ import type { GumSeries } from './series'
 
 const WELCOME = 'welcome gum'
 /** Someone with a LightningWorks account is that account everywhere; anyone else is their Telegram id. */
-export const telegramPerson = (telegramId: string) => `telegram:${telegramId}`
+export const telegramPerson = (telegramId: string) => `telegram-${telegramId}`
 
 /** What the bot shows: their wallet, their gum, and packs not opened yet. Nothing here can move or burn a gum. */
 export async function botGum(series: GumSeries, telegramId: string, accountId: string | null) {

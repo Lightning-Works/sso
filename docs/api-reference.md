@@ -504,7 +504,7 @@ Header `X-LW-App-Gum-Secret`, one secret per app (`LW_APP_GUM_SECRET_LWB`). Send
 - `get`: returns `{ network, wallet, gums, waiting, more }`. `wallet` is the person's Starter Wallet, made on first use.
 - `welcome`: gives one free gum the first time (test network only), then returns the same plus `welcomed`.
 
-A person with a verified Telegram link is their LightningWorks account; anyone else is `telegram:<id>` in GoBanq. It can't move, forge or burn gum. While `GUM_OPEN` is false it only works on the test network.
+A person with a verified Telegram link is their LightningWorks account; anyone else is `telegram-<id>` in GoBanq. It can't move, forge or burn gum. While `GUM_OPEN` is false it only works on the test network.
 
 ## POST /api/app/wallet (server-to-server): the ONE LightningWorks wallet
 
